@@ -30,7 +30,7 @@ details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
 @media print{body>*{display:none!important}#printArea{display:block!important}}
 #printArea{display:none}
 </style></head><body>
-<header><h1>🛒 Sistema de Compras</h1><p>Seu sistema próprio, no lugar das planilhas — cotações, análises, agenda, preços e tributos. Offline, dados só neste aparelho.</p></header>
+<header><h1>🛒 Sistema de Compras</h1><p>Seu sistema próprio, no lugar das planilhas — cotações com IA, análises, agenda, preços e tributos. Offline; dados neste aparelho (a leitura com IA envia o texto da cotação ao provedor escolhido).</p></header>
 <main>
 <nav id="nav"></nav>
 <div id="app"></div>
@@ -178,6 +178,250 @@ function parseCSV(texto){
      else if(ch==='"')q=true;else if(ch===delim){out.push(cur);cur='';}else cur+=ch;}
    out.push(cur);return out.map(x=>x.trim());});
 }
+/* ---------- v3: IA em rodízio, leitura PDF/XML, base de tributos ---------- */
+/* Base de tributos mantida no sistema (editável na tela Tributos).
+   Alíquotas internas de ICMS por UF — referência geral vigente em 2026,
+   conferida em 31/12/2026. Produto específico pode ter alíquota diferente
+   (cesta básica, benefício, ST por NCM): confirme com a contabilidade.
+   Fontes: CONFAZ/legislações estaduais; PIS/COFINS: Lei 10.637/2002 e
+   10.833/2003 (não cumulativo) e Lei 9.718/1998 (cumulativo). */
+const BASE_TRIBUTOS={atualizadaEm:'31/12/2026',
+ icmsInterno:{AC:19,AL:19,AP:18,AM:20,BA:20.5,CE:20,DF:20,ES:17,GO:19,MA:22,MT:17,MS:17,MG:18,PA:19,PB:20,PR:19.5,PE:20.5,PI:21,RJ:20,RN:20,RS:17,RO:19.5,RR:20,SC:17,SP:18,SE:19,TO:20},
+ fcp:{RJ:2,AL:1,BA:0,CE:2,DF:2,ES:2,GO:2,MA:2,MT:2,MS:2,MG:2,PA:2,PB:2,PE:2,PI:2,RN:2,RS:0,RO:2,RR:2,SC:0,SP:0,SE:1,TO:2,AC:2,AM:2,AP:2,PR:0},
+ pisCofins:{'Lucro Real':{pis:1.65,cofins:7.6},'Lucro Presumido':{pis:0.65,cofins:3},'Simples Nacional':{pis:0,cofins:0}},
+ nota:'IPI e ST/MVA dependem do NCM e de convênio entre os estados — informe por produto; a IA nunca inventa alíquota.'};
+function aliqInterna(uf,base){const b=base||BASE_TRIBUTOS;return b.icmsInterno[(uf||'').toUpperCase()]??null}
+function custoComTributos(cot,qtd,cfg,base){
+ const ufO=(cot.uf||'').toUpperCase(),ufD=((cfg&&cfg.ufDestino)||'BA').toUpperCase();
+ const aliq=aliqInterna(ufD,base);if(!ufO||aliq===null)return null;
+ const regime=(cfg&&cfg.regime)||'Lucro Real';
+ const pc=BASE_TRIBUTOS.pisCofins[regime]||{pis:0,cofins:0};
+ const total=(+cot.valor||0)*(+qtd||0)+(+cot.frete||0); // preço cotado já inclui ICMS
+ const sulSudeste=['SP','RJ','MG','PR','RS','SC'].includes(ufO);
+ const norteNordesteCentro=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','PA','PB','PE','PI','RN','RO','RR','SE','TO'].includes(ufD);
+ const aliqOrigem=ufO===ufD?aliq/100:((sulSudeste&&norteNordesteCentro)?0.07:0.12);
+ const icmsDestacado=total*aliqOrigem;
+ const fcp=((base||BASE_TRIBUTOS).fcp[ufD]||0)/100;
+ let difal=0;
+ if(ufO!==ufD&&regime==='Simples Nacional')difal=Math.max(0,total*(aliq/100+fcp-aliqOrigem));
+ const temST=(cot.st||(cfg&&cfg.stPadrao)||'Não')==='Sim';
+ const icmsST=temST?Math.max(0,total*(1+((+cot.mva||(cfg&&cfg.mvaPadrao)||40)/100))*(aliq/100)-icmsDestacado):0;
+ const ipi=total*(+cot.ipi||0)/100;
+ const creditos=regime==='Lucro Real'?icmsDestacado+total*(pc.pis+pc.cofins)/100:0;
+ const liquida=difal+icmsST+ipi-creditos; // adicional fora do preço, menos créditos
+ return{base:total,aliqOrigem,icms:icmsDestacado,icmsST,difal,ipi,creditos,liquida,
+  custoTotal:total+liquida,ufO,ufD,temST};
+}
+/* Provedores de IA grátis (sem cartão) — limites conferidos em 31/12/2026.
+   Cerebras e Mistral ficaram fora: hoje exigem cartão/crédito pago. */
+const PROVEDORES_IA=[
+ {id:'gemini',nome:'Google Gemini',modeloPadrao:'gemini-2.5-flash-lite',
+  limite:'Grátis sem cartão. Flash-Lite: cerca de 15/min e 500–1.000/dia (varia por projeto; veja no AI Studio). No grátis, o Google pode usar o texto para melhorar o produto — não envie dado sigiloso.',
+  cadastro:'1) Abra aistudio.google.com e entre com seu Google. 2) Toque em "Get API key" / "Create API key". 3) Copie a chave e cole aqui. Não ative cobrança (billing).',
+  urlCadastro:'https://aistudio.google.com/apikey'},
+ {id:'groq',nome:'Groq',modeloPadrao:'openai/gpt-oss-120b',
+  limite:'Grátis sem cartão: 10/min, 100/dia por modelo, 8 mil tokens/min e 200 mil/dia (dez/2026). Cotação muito longa pode bater no limite de tokens e trocar de provedor.',
+  cadastro:'1) Abra console.groq.com e crie a conta grátis. 2) Menu "API Keys" → "Create API Key". 3) Copie e cole aqui.',
+  urlCadastro:'https://console.groq.com/keys'},
+ {id:'openrouter',nome:'OpenRouter (modelos :free)',modeloPadrao:'openai/gpt-oss-120b:free',
+  limite:'Grátis sem cartão: 20/min e 50/dia nos modelos terminados em :free. Só usamos modelo :free — nunca cobra. Nos modelos grátis, o provedor pode registrar o texto enviado; não envie documento sigiloso.',
+  cadastro:'1) Abra openrouter.ai e crie a conta grátis (não compre créditos). 2) Menu "Keys" → "Create Key". 3) Copie e cole aqui.',
+  urlCadastro:'https://openrouter.ai/keys'}];
+function montarRequisicaoIA(cfg,prompt){
+ const modelo=cfg.modelo||(PROVEDORES_IA.find(p=>p.id===cfg.id)||{}).modeloPadrao||'';
+ if(cfg.id==='gemini')return{url:'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(modelo)+':generateContent',
+  headers:{'Content-Type':'application/json','x-goog-api-key':cfg.chave},
+  body:{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}}};
+ const chat={model:modelo,messages:[{role:'user',content:prompt}],temperature:0};
+ if(cfg.id==='groq')return{url:'https://api.groq.com/openai/v1/chat/completions',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.chave},body:chat};
+ if(cfg.id==='openrouter'){if(!/:free$/.test(modelo))throw new Error('modelo OpenRouter precisa terminar em :free');return{url:'https://openrouter.ai/api/v1/chat/completions',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.chave,'X-Title':'Sistema de Compras'},body:chat};}
+ if(cfg.id==='cloudflare')return{url:'https://api.cloudflare.com/client/v4/accounts/'+encodeURIComponent(cfg.conta||'')+'/ai/v1/chat/completions',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.chave},body:chat};
+ throw new Error('provedor desconhecido: '+cfg.id);
+}
+function extrairTextoRespostaIA(id,json){
+ if(!json)return'';
+ if(id==='gemini'){const p=json.candidates&&json.candidates[0]&&json.candidates[0].content&&json.candidates[0].content.parts;
+  return p?p.map(x=>x.text||'').join(''):'';}
+ const m=json.choices&&json.choices[0]&&json.choices[0].message;
+ return m?(m.content||''):(json.result&&json.result.response)||'';
+}
+/* Rodízio: tenta na ordem; limite (429) ou erro troca para a próxima sozinha.
+   fetchFn injetável para teste. configs: [{id,chave,conta,modelo,ativo,cooldownAte}] */
+async function chamarIA(prompt,configs,fetchFn,agora){
+ const f=fetchFn||((u,o)=>fetch(u,o));const t=agora||Date.now();
+ const tentativas=[];
+ for(const cfg of configs){
+  if(!cfg.ativo||!cfg.chave)continue;
+  if(cfg.id==='cloudflare'&&!cfg.conta){tentativas.push({id:cfg.id,erro:'sem Account ID'});continue}
+  if(cfg.cooldownAte&&cfg.cooldownAte>t){tentativas.push({id:cfg.id,erro:'em espera (limite)'});continue}
+  try{
+   const req=montarRequisicaoIA(cfg,prompt);
+   const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+   const timer=ctrl?setTimeout(()=>ctrl.abort(),45000):null;
+   let resp;try{resp=await f(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal:ctrl?ctrl.signal:undefined});}
+   finally{if(timer)clearTimeout(timer)}
+   if(resp.status===429){const ra=resp.headers&&resp.headers.get?+resp.headers.get('retry-after'):0;
+    cfg.cooldownAte=t+(ra>0?ra*1000:60*60*1000);
+    tentativas.push({id:cfg.id,erro:'limite atingido (429) — trocou para a próxima'});continue}
+   if(resp.status===401||resp.status===403){cfg.cooldownAte=t+6*60*60*1000;
+    tentativas.push({id:cfg.id,erro:'chave recusada ('+resp.status+') — confira a chave; em espera'});continue}
+   if(!resp.ok){tentativas.push({id:cfg.id,erro:'erro HTTP '+resp.status});continue}
+   const texto=extrairTextoRespostaIA(cfg.id,await resp.json());
+   if(!texto){tentativas.push({id:cfg.id,erro:'resposta vazia'});continue}
+   cfg.usos=(cfg.usos||0)+1;cfg.ultimoUso=new Date(t).toISOString();
+   return{texto,provedor:cfg.id,tentativas};
+  }catch(e){tentativas.push({id:cfg.id,erro:String(e&&e.message||e)})}
+ }
+ return{texto:'',provedor:'',tentativas};
+}
+function montarPromptCotacao(texto){
+ return 'Você organiza cotações de compra de uma empresa brasileira. Leia o texto abaixo (extraído de PDF/XML de orçamento) e devolva SOMENTE um JSON válido, sem comentários, neste formato:\n'+
+ '{"fornecedor":"","cnpj":"","uf":"","prazoEntregaDias":0,"prazoPagamentoDias":0,"frete":0,"condicoes":"","itens":[{"produto":"","codigo":"","ncm":"","quantidade":0,"unidade":"un","valorUnitario":0}]}\n'+
+ 'Regras: valores em reais como número (ex.: 1234.56); não invente nada — campo que não aparecer fica vazio ou 0; não calcule tributos nem alíquotas; quantidade e valor unitário exatamente como no documento.\n\nTEXTO DA COTAÇÃO:\n'+String(texto||'').slice(0,12000);
+}
+function parseRespostaIA(texto){
+ const s=String(texto||'');const ini=s.indexOf('{'),fim=s.lastIndexOf('}');
+ if(ini<0||fim<=ini)throw new Error('IA não devolveu JSON');
+ const j=JSON.parse(s.slice(ini,fim+1));
+ return normalizarRascunho(j);
+}
+function normalizarRascunho(j){
+ j=j||{};
+ return{fornecedor:String(j.fornecedor||'').trim(),cnpj:String(j.cnpj||'').trim(),
+  uf:String(j.uf||'').trim().toUpperCase().slice(0,2),
+  prazoEntregaDias:+j.prazoEntregaDias||0,prazoPagamentoDias:+j.prazoPagamentoDias||0,
+  frete:parseNumero(j.frete),condicoes:String(j.condicoes||'').trim(),
+  itens:(Array.isArray(j.itens)?j.itens:[]).map(i=>({produto:String(i.produto||'').trim(),
+   codigo:String(i.codigo||'').trim(),ncm:String(i.ncm||'').replace(/\D/g,''),
+   quantidade:parseNumero(i.quantidade)||1,unidade:String(i.unidade||'un').trim()||'un',
+   valorUnitario:parseNumero(i.valorUnitario)}))
+   .filter(i=>i.produto&&i.valorUnitario>0)};
+}
+/* XML de NF-e / orçamento: leitura local, sem IA e sem internet */
+function xmlTag(bloco,nome){const m=String(bloco).match(new RegExp('<'+nome+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+nome+'>'));
+ return m?m[1].replace(/<!\[CDATA\[|\]\]>/g,'').trim():''}
+function parseXMLCotacao(xml){
+ const s=String(xml||'');
+ const emit=(s.match(/<emit>[\s\S]*?<\/emit>/)||[''])[0];
+ const ender=(emit.match(/<enderEmit>[\s\S]*?<\/enderEmit>/)||[''])[0];
+ const total=(s.match(/<ICMSTot>[\s\S]*?<\/ICMSTot>/)||[''])[0];
+ const dup=(s.match(/<dup>[\s\S]*?<\/dup>/)||[''])[0];
+ const itens=[...s.matchAll(/<det[\s>][\s\S]*?<\/det>/g)].map(m=>{
+  const prod=(m[0].match(/<prod>[\s\S]*?<\/prod>/)||[m[0]])[0];
+  return{produto:xmlTag(prod,'xProd'),codigo:xmlTag(prod,'cProd'),ncm:xmlTag(prod,'NCM'),
+   quantidade:parseNumero(xmlTag(prod,'qCom'))||1,unidade:xmlTag(prod,'uCom')||'un',
+   valorUnitario:parseNumero(xmlTag(prod,'vUnCom'))};});
+ let prazoPgto=0;const venc=xmlTag(dup,'dVenc'),emi=xmlTag(s,'dhEmi')||xmlTag(s,'dEmi');
+ if(venc&&emi)prazoPgto=Math.max(0,Math.round((new Date(venc.slice(0,10))-new Date(emi.slice(0,10)))/864e5));
+ const r=normalizarRascunho({fornecedor:xmlTag(emit,'xNome'),cnpj:xmlTag(emit,'CNPJ'),
+  uf:xmlTag(ender,'UF'),frete:parseNumero(xmlTag(total,'vFrete')),
+  prazoPagamentoDias:prazoPgto,condicoes:xmlTag(s,'infCpl'),itens});
+ r.numeroNF=xmlTag(s,'nNF');r.valorTotalNF=parseNumero(xmlTag(total,'vNF'));
+ return r;
+}
+/* Texto de orçamento (PDF já extraído ou colado): leitura local por regras */
+function parseTextoCotacao(texto){
+ const linhas=String(texto||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+ const tudo=linhas.join('\n');
+ const cnpj=(tudo.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/)||[''])[0];
+ let fornecedor='';
+ for(let i=0;i<linhas.length;i++){const m=linhas[i].match(/^(?:fornecedor|empresa|raz[aã]o social|emitente)\s*[:\-]\s*(.+)$/i);
+  if(m){fornecedor=m[1].trim();break}}
+ if(!fornecedor)fornecedor=linhas.find(l=>/[A-Za-zÀ-ÿ]{3,}/.test(l)&&!/or[çc]amento|cota[çc][aã]o|proposta/i.test(l))||'';
+ const freteM=tudo.match(/frete[^0-9]{0,20}([\d.]+,\d{2})/i);
+ const prazoEM=tudo.match(/(?:entrega|prazo de entrega)[^0-9]{0,25}(\d{1,3})\s*dias/i);
+ const prazoPM=tudo.match(/(?:pagamento|prazo de pagamento|condi[çc][aã]o)[^0-9]{0,25}(\d{1,3})\s*dias/i);
+ const ufM=tudo.match(/\bUF\s*[:\-]?\s*([A-Z]{2})\b/)||tudo.match(/[\/\-]\s*(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
+ const itens=[];
+ for(const l of linhas){
+  let m=l.match(/^(.{3,}?)\s+(\d+(?:[.,]\d+)?)\s*(un|kg|sc|m2|m3|m|lt|l|cx|pc|pct|gl|bd)?\s*[xX]\s*R?\$?\s*([\d.]+,\d{2})/);
+  if(m&&!/total|frete|subtotal/i.test(m[1])){itens.push({produto:m[1].replace(/^[-•\d.)\s]+/,'').trim(),
+   quantidade:parseNumero(m[2]),unidade:m[3]||'un',valorUnitario:parseNumero(m[4])});continue}
+  m=l.match(/^(.{3,}?)\s+(\d+(?:[.,]\d+)?)\s+(?:R?\$?\s*)?([\d.]+,\d{2})\s+(?:R?\$?\s*)?([\d.]+,\d{2})$/);
+  if(m&&!/total|frete|subtotal/i.test(m[1]))itens.push({produto:m[1].replace(/^[-•\d.)\s]+/,'').trim(),
+   quantidade:parseNumero(m[2]),unidade:'un',valorUnitario:parseNumero(m[3])});
+ }
+ return normalizarRascunho({fornecedor,cnpj,uf:ufM?ufM[1]:'',frete:freteM?parseNumero(freteM[1]):0,
+  prazoEntregaDias:prazoEM?+prazoEM[1]:0,prazoPagamentoDias:prazoPM?+prazoPM[1]:0,itens});
+}
+/* PDF: extrai o texto localmente (streams FlateDecode + Tj/TJ). PDF escaneado
+   (foto) não tem texto — aí o sistema avisa e pede o texto colado/foto legível. */
+async function extrairTextoPDF(buf){
+ const bytes=buf instanceof Uint8Array?buf:new Uint8Array(buf);
+ const ascii=new TextDecoder('ascii').decode(bytes); // só p/ achar marcadores
+ let texto='';let pos=0;
+ while(true){
+  const ini=ascii.indexOf('stream',pos);if(ini<0)break;
+  if(ascii.slice(ini-3,ini)==='end'){pos=ini+6;continue}
+  let dadosIni=ini+6;
+  if(bytes[dadosIni]===13)dadosIni++;if(bytes[dadosIni]===10)dadosIni++;
+  const fim=ascii.indexOf('endstream',dadosIni);if(fim<0)break;
+  let dadosFim=fim;while(dadosFim>dadosIni&&(bytes[dadosFim-1]===10||bytes[dadosFim-1]===13))dadosFim--;
+  const cab=ascii.slice(Math.max(0,ini-400),ini);
+  let conteudo='';
+  if(/FlateDecode/.test(cab)&&typeof DecompressionStream!=='undefined'){
+   for(const fmt of['deflate','deflate-raw']){
+    try{const ds=new DecompressionStream(fmt);
+     const out=await new Response(new Blob([bytes.slice(dadosIni,dadosFim)]).stream().pipeThrough(ds)).arrayBuffer();
+     conteudo=new TextDecoder('latin1').decode(out);break;
+    }catch(e){}
+   }
+  }else conteudo=new TextDecoder('latin1').decode(bytes.slice(dadosIni,dadosFim));
+  if(conteudo)texto+=pdfTextoDoStream(conteudo)+'\n';
+  pos=fim+9;
+ }
+ return texto.replace(/[ 	]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+}
+function pdfTextoDoStream(s){
+ let out='';
+ const dec=t=>t.replace(/\\([nrtbf()\\])/g,(a,c)=>({n:'\n',r:'',t:' ',b:'',f:'','(':'(',')':')','\\':'\\'}[c]))
+  .replace(/\\(\d{1,3})/g,(a,o)=>String.fromCharCode(parseInt(o,8)));
+ for(const m of String(s).matchAll(/\((?:\\.|[^()\\])*\)\s*Tj|<([0-9A-Fa-f\s]{4,})>\s*Tj|\[(?:[^\]])*\]\s*TJ|T\*|Td|TD/g)){
+  const tok=m[0];
+  if(tok==='T*'||/T[dD]$/.test(tok)){out+='\n';continue}
+  for(const p of tok.matchAll(/\((?:\\.|[^()\\])*\)/g))out+=dec(p[0].slice(1,-1));
+  const hex=tok.match(/^<([0-9A-Fa-f\s]+)>/);
+  if(hex){const h=hex[1].replace(/\s/g,'');
+   if(h.length%4===0&&/^00/.test(h)){for(let k=0;k<h.length;k+=4)out+=String.fromCharCode(parseInt(h.slice(k,k+4),16));}
+   else for(let k=0;k+1<h.length;k+=2)out+=String.fromCharCode(parseInt(h.slice(k,k+2),16));}
+  out+=' ';
+ }
+ return out;
+}
+/* Aplica o rascunho conferido: cria pedido Em cotação por item, ou soma a
+   cotação num pedido aberto do mesmo produto (até 5). Puro/testável. */
+function aplicarRascunho(db,r,hojeStr,novoId){
+ const feitos=[];
+ const somaItens=r.itens.reduce((s,i)=>s+i.quantidade*i.valorUnitario,0);
+ for(const item of r.itens){
+  const freteItem=r.frete?(somaItens?r.frete*(item.quantidade*item.valorUnitario)/somaItens:r.frete/r.itens.length):0;
+  const cot={fornecedor:r.fornecedor,valor:item.valorUnitario,frete:Math.round(freteItem*100)/100,uf:r.uf||''};
+  let pedido=db.pedidos.find(p=>norm(p.produto)===norm(item.produto)&&
+   ['Comprar','Em cotação'].includes(p.status)&&(+p.qtd||0)===(+item.quantidade||0));
+  const existente=pedido&&(pedido.cotacoes||[]).find(c=>norm(c.fornecedor)===norm(r.fornecedor));
+  if(existente){Object.assign(existente,cot);
+   feitos.push({produto:item.produto,acao:'cotação do mesmo fornecedor atualizada',pedidoId:pedido.id});}
+  else if(pedido&&(pedido.cotacoes||[]).length<5){pedido.cotacoes.push(cot);pedido.status='Em cotação';
+   if(r.prazoPagamentoDias&&!pedido.prazoPgto)pedido.prazoPgto=r.prazoPagamentoDias;
+   feitos.push({produto:item.produto,acao:'cotação somada ao pedido aberto',pedidoId:pedido.id});}
+  else{pedido={id:novoId(),numero:'',dataPedido:hojeStr,codigo:item.codigo||'',produto:item.produto,
+    categoria:'',un:item.unidade||'un',obra:'',qtd:item.quantidade,status:'Em cotação',cotacoes:[cot],
+    escolhido:'',negociado:0,frete:0,prazoPgto:r.prazoPagamentoDias||30,
+    prazoEntrega:r.prazoEntregaDias||'',dataPrevista:r.prazoEntregaDias?addDias(hojeStr,r.prazoEntregaDias):'',
+    dataReal:'',nf:r.numeroNF||'',pago:false};
+   db.pedidos.push(pedido);
+   feitos.push({produto:item.produto,acao:'novo pedido em cotação',pedidoId:pedido.id});}
+  if(!db.produtos.some(p=>norm(p.descricao)===norm(item.produto)))
+   db.produtos.push({id:novoId(),codigo:item.codigo||'',descricao:item.produto,categoria:'',unidade:item.unidade||'un'});
+ }
+ if(r.fornecedor&&!db.fornecedores.some(f=>norm(f.empresa)===norm(r.fornecedor)))
+  db.fornecedores.push({id:novoId(),empresa:r.fornecedor,razao:'',cnpj:r.cnpj||'',contato:'',ramo:'',
+   telefone:'',email:'',cidade:'',uf:r.uf||'',obs:r.condicoes||''});
+ return feitos;
+}
 /*PURE-END*/
 </script>
 <script>
@@ -191,10 +435,21 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const STATUS=['Comprar','Em cotação','Aprovado','Comprado','Recebido','Cancelado'];
 let DB;
 function padrao(){return{produtos:[],fornecedores:[],pedidos:[],contratos:[],
- config:{empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70}}}
+ config:{empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40}}}
+function sanitizarDB(){
+ for(const col of['produtos','fornecedores','pedidos','contratos'])for(const x of DB[col]||[])
+  x.id=String(x.id||'').replace(/[^A-Za-z0-9_-]/g,'')||uid();
+ for(const p of DB.pedidos||[]){p.qtd=+p.qtd||0;p.frete=+p.frete||0;p.negociado=+p.negociado||0;
+  p.prazoPgto=+p.prazoPgto||0;p.prazoEntrega=+p.prazoEntrega||0;
+  for(const c of p.cotacoes||[]){c.valor=+c.valor||0;c.frete=+c.frete||0}}
+ for(const c of DB.contratos||[]){c.valor=+c.valor||0;c.consumido=+c.consumido||0}
+ const cfg=DB.config||(DB.config={});
+ for(const k of['alertaAlta','antecedencia','classeA','classeB','mvaPadrao'])cfg[k]=+cfg[k]||0;
+ if(DB.baseTributos)for(const uf in DB.baseTributos)DB.baseTributos[uf]=+DB.baseTributos[uf]||0;
+}
 function carregar(){
  try{DB=JSON.parse(localStorage.getItem('comprasV2'))||padrao()}catch(e){DB=padrao()}
- DB={...padrao(),...DB};DB.config={...padrao().config,...(DB.config||{})};
+ DB={...padrao(),...DB};sanitizarDB();DB.config={...padrao().config,...(DB.config||{})};
  // migração do protótipo v1
  try{const v1=JSON.parse(localStorage.getItem('comprasCad')||'[]');
   if(v1.length&&!DB._migrado){for(const x of v1){
@@ -210,11 +465,11 @@ function atualizarDatalists(){
  $('dlProd').innerHTML=DB.produtos.map(p=>`<option value="${esc(p.descricao)}">`).join('');
 }
 let tela='inicio',filtroAno=new Date().getFullYear(),filtroObra='Todas',editId=null,fichaProduto='',relPedido='';
-const TELAS=[['inicio','📊 Início'],['agenda','📆 Agenda'],['pedidos','🛒 Pedidos'],['produtos','📦 Produtos'],['precos','📈 Preços'],['fornecedores','🚚 Fornecedores'],['mapa','⚖️ Mapa Cotações'],['tributos','🧮 Tributos'],['contratos','📄 Contratos'],['relatorio','🧾 Relatório'],['mensagens','✉️ Mensagens'],['dados','⚙️ Dados']];
+const TELAS=[['inicio','📊 Início'],['agenda','📆 Agenda'],['pedidos','🛒 Pedidos'],['produtos','📦 Produtos'],['precos','📈 Preços'],['fornecedores','🚚 Fornecedores'],['mapa','⚖️ Mapa Cotações'],['tributos','🧮 Tributos'],['contratos','📄 Contratos'],['relatorio','🧾 Relatório'],['mensagens','✉️ Mensagens'],['ia','🤖 IA Cotações'],['dados','⚙️ Dados']];
 function ir(t){tela=t;editId=null;render()}
 function render(){
  $('nav').innerHTML=TELAS.map(([k,n])=>`<button class="${tela===k?'on':''}" onclick="ir('${k}')">${n}</button>`).join('');
- const fn={inicio:vInicio,agenda:vAgenda,pedidos:vPedidos,produtos:vProdutos,precos:vPrecos,fornecedores:vFornecedores,mapa:vMapa,tributos:vTributos,contratos:vContratos,relatorio:vRelatorio,mensagens:vMensagens,dados:vDados}[tela];
+ const fn={inicio:vInicio,agenda:vAgenda,pedidos:vPedidos,produtos:vProdutos,precos:vPrecos,fornecedores:vFornecedores,mapa:vMapa,tributos:vTributos,contratos:vContratos,relatorio:vRelatorio,mensagens:vMensagens,ia:vIA,dados:vDados}[tela];
  $('app').innerHTML=fn();
  if(tela==='tributos')calcularTributos();
  if(tela==='pedidos')previewDecisao();
@@ -288,7 +543,7 @@ function vAgenda(){
    if(['Comprar','Em cotação'].includes(p.status))itens.push({data:p.dataPrevista||p.dataPedido,titulo:`Pedido ${p.numero||''} — ${p.produto}`,tipo:p.status,detalhe:`${p.qtd} ${esc(p.un||'')} · ${decidirPedido(p).nCot} cotação(ões)`,dias:p.dataPrevista?diasEntre(h,p.dataPrevista):null});
    else if(situacaoEntrega(p,h)==='Atrasado')itens.push({data:p.dataPrevista,titulo:`Entrega atrasada — ${p.produto}`,tipo:'Atrasado',detalhe:`fornecedor ${esc(decidirPedido(p).fornFinal)} · previsto ${fmtData(p.dataPrevista)}`,dias:diasEntre(h,p.dataPrevista)});
    if(!p.pago&&decidirPedido(p).total>0&&!['Comprar','Em cotação','Cancelado'].includes(p.status)){
-     const v=vencimentoPedido(p);if(v)itens.push({data:v,titulo:`Pagar ${esc(decidirPedido(p).fornFinal)} — ${brl(decidirPedido(p).total)}`,tipo:'Pagamento',detalhe:`pedido ${esc(p.numero||'')} · ${p.produto}`,dias:diasEntre(h,v)});}
+     const v=vencimentoPedido(p);if(v)itens.push({data:v,titulo:`Pagar ${esc(decidirPedido(p).fornFinal)} — ${brl(decidirPedido(p).total)}`,tipo:'Pagamento',detalhe:`pedido ${esc(p.numero||'')} · ${esc(p.produto)}`,dias:diasEntre(h,v)});}
  }
  for(const c of DB.contratos){if(c.vencimento)itens.push({data:c.vencimento,titulo:`Contrato ${c.numero} vence`,tipo:'Contrato',detalhe:`${esc(c.fornecedor||'')} · saldo ${brl((+c.valor||0)-(+c.consumido||0))}`,dias:diasEntre(h,c.vencimento)});}
  itens.sort((a,b)=>(a.data||'9999').localeCompare(b.data||'9999'));
@@ -317,7 +572,8 @@ function vPedidos(){
  <h3>Cotações recebidas</h3><div class="grid">
  ${cots.map((c,i)=>`<label>Fornecedor ${i+1}<input id="p_f${i}" list="dlForn" value="${esc(c.fornecedor)}" oninput="previewDecisao()"></label>
  <label>Valor unit. ${i+1} R$<input id="p_v${i}" type="number" step="0.01" value="${esc(c.valor)}" oninput="previewDecisao()"></label>
- <label>Frete ${i+1} R$ (se houver)<input id="p_fr${i}" type="number" step="0.01" value="${esc(c.frete||'')}" oninput="previewDecisao()"></label>`).join('')}
+ <label>Frete ${i+1} R$ (se houver)<input id="p_fr${i}" type="number" step="0.01" value="${esc(c.frete||'')}" oninput="previewDecisao()"></label>
+ <label>UF ${i+1} (p/ tributos)<input id="p_uf${i}" maxlength="2" value="${esc(c.uf||'')}" oninput="previewDecisao()"></label>`).join('')}
  </div><div id="previewDecisao" style="margin:10px 0"></div>
  <div class="grid">
  <label>Fornecedor escolhido (vazio = o sugerido)<input id="p_escolhido" list="dlForn" value="${esc(p.escolhido)}" oninput="previewDecisao()"></label>
@@ -345,7 +601,7 @@ function vPedidos(){
  </section>`;
 }
 function lerPedidoForm(){
- const cotacoes=[0,1,2,3,4].map(i=>({fornecedor:$('p_f'+i).value.trim(),valor:+$('p_v'+i).value||0,frete:+($('p_fr'+i)?$('p_fr'+i).value:0)||0})).filter(c=>c.fornecedor&&c.valor>0);
+ const cotacoes=[0,1,2,3,4].map(i=>({fornecedor:$('p_f'+i).value.trim(),valor:+$('p_v'+i).value||0,frete:+($('p_fr'+i)?$('p_fr'+i).value:0)||0,uf:($('p_uf'+i)?$('p_uf'+i).value:'').trim().toUpperCase()})).filter(c=>c.fornecedor&&c.valor>0);
  const prazoEntrega=+$('p_prazoEntrega').value||0;
  let prevista=$('p_prevista').value;
  if(!prevista&&prazoEntrega&&$('p_data').value)prevista=addDias($('p_data').value,prazoEntrega);
@@ -483,14 +739,19 @@ function vMapa(){
  let corpo='<p>Nenhum pedido com cotações ainda. Lance cotações em Pedidos.</p>';
  if(p){const d=decidirPedido(p);
   corpo=`<h3>${esc(p.produto)} — ${p.qtd} ${esc(p.un||'')} ${p.obra?'· '+esc(p.obra):''}</h3>
-  <div class="scroll"><table><tr><th>Posição</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total (qtd+frete)</th><th>Diferença p/ melhor</th><th>Desempenho</th></tr>
+  <div class="scroll"><table><tr><th>Posição</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total (qtd+frete)</th><th>UF</th><th>Carga líq. tributos</th><th>Custo c/ tributos</th><th>Diferença p/ melhor</th><th>Desempenho</th></tr>
   ${d.ordenadas.map((c,i)=>{const s=statsFornecedor(DB.pedidos,c.fornecedor,hoje(),DB.config.classeA/100,DB.config.classeB/100);
    return `<tr class="${i===0?'best':''}"><td>${i+1}º${i===0?' ★':''}</td><td>${esc(c.fornecedor)}</td><td>${brl(c.valor)}</td>
-   <td>${brl(c.frete||0)}</td><td>${brl(c.valor*p.qtd+(+c.frete||0))}</td><td>${i===0?'—':brl((c.valor*p.qtd+(+c.frete||0))-(d.melhor.valor*p.qtd+(+d.melhor.frete||0)))}</td>
+   <td>${brl(c.frete||0)}</td><td>${brl(c.valor*p.qtd+(+c.frete||0))}</td><td>${esc(c.uf||'—')}</td>
+   <td>${(()=>{const t=custoComTributos(c,p.qtd,DB.config,baseTributosAtual());return t?brl(t.liquida):'sem UF'})()}</td>
+   <td><b>${(()=>{const t=custoComTributos(c,p.qtd,DB.config,baseTributosAtual());return t?brl(t.custoTotal):'—'})()}</b></td><td>${i===0?'—':brl((c.valor*p.qtd+(+c.frete||0))-(d.melhor.valor*p.qtd+(+d.melhor.frete||0)))}</td>
    <td>classe ${s.classe} · pontualidade ${s.pontualidade===null?'—':pct(s.pontualidade)}</td></tr>`}).join('')}
   </table></div>
   <p>Média das cotações: <b>${brl(d.media)}</b> · Saving do melhor vs. média: <b>${brl(d.saving)}</b> · Frete: ${brl(p.frete)} · Total final: <b>${brl(d.total)}</b></p>
-  <p><small>Para comparar custo total com tributos de estados diferentes, use a calculadora de Tributos e some a carga líquida de cada fornecedor.</small></p>`;}
+  ${(()=>{const cs=d.ordenadas.map(c=>({c,t:custoComTributos(c,p.qtd,DB.config,baseTributosAtual())})).filter(x=>x.t);
+   if(cs.length===d.ordenadas.length&&cs.length>1){const m=cs.reduce((a,b)=>b.t.custoTotal<a.t.custoTotal?b:a);
+    return '<p class="ok">★ Menor custo c/ tributos: <b>'+esc(m.c.fornecedor)+'</b> — '+brl(m.t.custoTotal)+'</p>'}return ''})()}
+  <p><small>Custo c/ tributos usa a base de alíquotas do sistema (atualizada em ${BASE_TRIBUTOS.atualizadaEm}), sua UF/regime da tela IA Cotações e a UF de cada cotação. Sem UF na cotação, compare pelo total (qtd+frete). Premissa: compra para revenda (DIFAL só no Simples; uso/consumo tem DIFAL também nos outros regimes — use a calculadora). Confirme NCM/ST com a contabilidade.</small></p>`;}
  return `<section><h2>⚖️ Mapa de cotações</h2>
  <label>Pedido<select onchange="mapaPedidoId=this.value;render()">${comCot.map(x=>`<option value="${x.id}" ${x.id===mapaPedidoId?'selected':''}>${esc(x.numero||'s/nº')} — ${esc(x.produto)} (${fmtData(x.dataPedido)})</option>`).join('')}</select></label>
  ${corpo}</section>`;
@@ -501,15 +762,20 @@ function vTributos(){
  <p><small>Mesma lógica da sua Calculadora Completa: base = produto + frete + seguro + despesas; ICMS por dentro opcional; ST = base×(1+MVA)×alíq. interna − ICMS próprio; DIFAL/antecipação conforme operação e regime; créditos só no Lucro Real.</small></p>
  <div class="grid">
  ${campo('t_ufO','UF origem (fornecedor)','SP','text','maxlength="2"')}
- ${campo('t_ufD','UF destino (você)','BA','text','maxlength="2"')}
- <label>Regime comprador<select id="t_regime"><option>Lucro Real</option><option>Lucro Presumido</option><option>Simples Nacional</option></select></label>
+ ${campo('t_ufD','UF destino (você)',DB.config.ufDestino||'BA','text','maxlength="2"')}
+ <label>Regime comprador<select id="t_regime">${['Lucro Real','Lucro Presumido','Simples Nacional'].map(x=>`<option ${DB.config.regime===x?'selected':''}>${x}</option>`).join('')}</select></label>
  <label>Tipo de operação<select id="t_tipo"><option>Compra para Revenda</option><option>Compra para Uso/Consumo</option><option>Compra de Ativo</option><option>Compra de Matéria-Prima</option></select></label>
  ${v('t_valor','Valor produto R$',15000)}${v('t_frete','Frete R$',0)}${v('t_seguro','Seguro R$',0)}${v('t_desp','Outras despesas R$',0)}
- ${v('t_aliqInt','Alíq. interna destino %',20.5)}${v('t_fcp','FCP %',2)}${v('t_ipi','IPI %',5)}
- <label>Tem ST?<select id="t_st"><option>Sim</option><option>Não</option></select></label>
- ${v('t_mva','MVA %',40)}${v('t_pis','PIS %',1.65)}${v('t_cofins','COFINS %',7.6)}
+ ${v('t_aliqInt','Alíq. interna destino %',baseTributosAtual().icmsInterno[DB.config.ufDestino||'BA']??20.5)}${v('t_fcp','FCP %',BASE_TRIBUTOS.fcp[DB.config.ufDestino||'BA']||0)}${v('t_ipi','IPI %',5)}
+ <label>Tem ST?<select id="t_st"><option ${DB.config.stPadrao==='Sim'?'selected':''}>Sim</option><option ${DB.config.stPadrao!=='Sim'?'selected':''}>Não</option></select></label>
+ ${v('t_mva','MVA %',DB.config.mvaPadrao??40)}${v('t_pis','PIS %',(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).pis??1.65)}${v('t_cofins','COFINS %',(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).cofins??7.6)}
  <label>ICMS por dentro?<select id="t_porDentro"><option>Sim</option><option>Não</option></select></label>
- </div><p><button onclick="calcularTributos()">Calcular</button></p><div id="resCalc"></div></section>`;
+ </div><p><button onclick="calcularTributos()">Calcular</button></p><div id="resCalc"></div>
+ <details><summary>📚 Base de alíquotas internas de ICMS por UF (atualizada em ${BASE_TRIBUTOS.atualizadaEm})</summary>
+ <p><small>É esta base que o sistema usa sozinho nas comparações. Atenção: 2026 é ano de transição da reforma tributária (IBS/CBS) — confirme com a contabilidade como tratar nas compras. — você não precisa consultar site do governo toda vez. Se a contabilidade confirmar mudança, ajuste aqui e salve. ${BASE_TRIBUTOS.nota}</small></p>
+ <div class="grid">${Object.keys(BASE_TRIBUTOS.icmsInterno).sort().map(uf=>`<label>${uf} %<input id="base_${uf}" type="number" step="0.1" value="${baseTributosAtual().icmsInterno[uf]}"></label>`).join('')}</div>
+ <p><button class="sec" onclick="salvarBaseTributos()">Salvar base neste aparelho</button></p></details>
+ </section>`;
 }
 function calcularTributos(){
  const r=calcTributos({ufO:$('t_ufO').value,ufD:$('t_ufD').value,regime:$('t_regime').value,tipo:$('t_tipo').value,
@@ -646,7 +912,7 @@ async function restaurarJSON(input){
  try{const dados=JSON.parse(await arq.text());
   if(!dados.pedidos||!dados.produtos)throw new Error('formato');
   if(!confirm('Restaurar o backup substitui os dados atuais deste aparelho. Continuar?'))return;
-  DB={...padrao(),...dados};DB.config={...padrao().config,...(dados.config||{})};
+  DB={...padrao(),...dados};DB.config={...padrao().config,...(dados.config||{})};sanitizarDB();
   salvar();render();alert('Backup restaurado.');
  }catch(e){alert('Arquivo de backup inválido.')}
 }
@@ -665,7 +931,7 @@ function exportarCSV(tipo){
   linhas=DB.fornecedores.map(f=>[f.empresa,f.razao,f.cnpj,f.contato,f.ramo,f.telefone,f.email,f.cidade,f.uf]);}
  baixar(tipo+'-'+hoje()+'.csv','\uFEFF'+[cab,...linhas].map(l=>l.map(csvEscape).join(';')).join('\r\n'),'text/csv');
 }
-function apagarTudo(){if(confirm('Apagar TODOS os dados deste aparelho? Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad')}catch(e){}salvar();render()}}
+function apagarTudo(){if(confirm('Apagar TODOS os dados deste aparelho? Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad');localStorage.removeItem('comprasIAv3');localStorage.removeItem('comprasRascunhosIA');rascunhosIA=[]}catch(e){}salvar();render()}}
 function carregarExemplo(){
  if(DB.pedidos.length&&!confirm('Já há dados. Adicionar o exemplo mesmo assim?'))return;
  const forn=['Casa Forte Materiais','ConstruMax','Depósito Central'];
@@ -803,7 +1069,7 @@ async function importarArquivo(){
      for(const[tipo,cab]of tentativas){
        let feito=false;
        for(const aba of abas){if(acharCabecalho(aba.linhas,cab)){const r=importarLinhas(tipo,aba.linhas);
-         relatorio.push(`${tipo}: ${r.add} novo(s), ${r.atu||0} atualizado(s), ${r.ign} ignorado(s) (aba ${aba.nome})`);feito=true;break}}
+         relatorio.push(`${tipo}: ${r.add} novo(s), ${r.atu||0} atualizado(s), ${r.ign} ignorado(s) (aba ${esc(aba.nome)})`);feito=true;break}}
        if(!feito)relatorio.push(`${tipo}: aba não encontrada`);
      }
    }else{
@@ -825,6 +1091,184 @@ async function importarArquivo(){
    salvar();res.innerHTML='<p class="ok">✅ '+relatorio.join('<br>')+'<br>Confira no Início e na Agenda.</p>';
  }catch(e){res.innerHTML='<p class="warn">Não consegui ler o arquivo ('+esc(e.message)+'). Confira se é o .xlsx da planilha oficial ou um CSV com cabeçalho.</p>'}
 }
+/* ---------- v3: tela IA Cotações ---------- */
+let rascunhosIA=[],statusIA='';
+try{rascunhosIA=JSON.parse(localStorage.getItem('comprasRascunhosIA')||'[]')}catch(e){rascunhosIA=[]}
+function persistirRascunhos(){try{localStorage.setItem('comprasRascunhosIA',JSON.stringify(rascunhosIA))}catch(e){}}
+function capturarRascunhos(){rascunhosIA.forEach((r,i)=>{if(!$('r_forn_'+i))return;
+ r.fornecedor=$('r_forn_'+i).value.trim();r.cnpj=$('r_cnpj_'+i).value.trim();
+ r.uf=$('r_uf_'+i).value.trim().toUpperCase();r.frete=+$('r_frete_'+i).value||0;
+ r.prazoEntregaDias=+$('r_pe_'+i).value||0;r.prazoPagamentoDias=+$('r_pp_'+i).value||0;
+ r.itens=r.itens.map((it,j)=>$('r_prod_'+i+'_'+j)?{...it,produto:$('r_prod_'+i+'_'+j).value.trim(),
+  ncm:$('r_ncm_'+i+'_'+j).value.trim(),quantidade:+$('r_qtd_'+i+'_'+j).value||1,
+  unidade:$('r_un_'+i+'_'+j).value.trim()||'un',valorUnitario:+$('r_val_'+i+'_'+j).value||0}:it);});
+ persistirRascunhos();}
+function removerItemRascunho(i,j){capturarRascunhos();rascunhosIA[i].itens.splice(j,1);
+ if(!rascunhosIA[i].itens.length)rascunhosIA.splice(i,1);persistirRascunhos();render()}
+function descartarRascunho(i){capturarRascunhos();rascunhosIA.splice(i,1);persistirRascunhos();render()}
+function carregarIA(){
+ try{const salvo=JSON.parse(localStorage.getItem('comprasIAv3')||'[]');
+  return PROVEDORES_IA.map(p=>{const s=salvo.find(x=>x.id===p.id)||{};
+   return{id:p.id,chave:s.chave||'',conta:s.conta||'',modelo:s.modelo||p.modeloPadrao,
+    ativo:s.ativo!==false,cooldownAte:s.cooldownAte||0,usos:s.usos||0,ultimoUso:s.ultimoUso||''}});
+ }catch(e){return PROVEDORES_IA.map(p=>({id:p.id,chave:'',conta:'',modelo:p.modeloPadrao,ativo:true,cooldownAte:0,usos:0}))}
+}
+function salvarIA(cfgs){try{localStorage.setItem('comprasIAv3',JSON.stringify(cfgs));return true}catch(e){return false}}
+function baseTributosAtual(){
+ const b=JSON.parse(JSON.stringify(BASE_TRIBUTOS));
+ if(DB.baseTributos)for(const uf in DB.baseTributos)b.icmsInterno[uf]=DB.baseTributos[uf];
+ return b;
+}
+function vIA(){
+ const cfgs=carregarIA();const cfg=DB.config;
+ const prov=PROVEDORES_IA.map((p,i)=>{const c=cfgs[i];
+  const espera=c.cooldownAte>Date.now()?(' · ⏳ em espera até '+new Date(c.cooldownAte).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})):'';
+  return `<details ${c.chave?'':'open'}><summary>${i+1}. ${p.nome} ${c.chave?'✅ chave salva':'— sem chave ainda'}${espera}</summary>
+  <p><small>${p.limite}</small></p>
+  <p><small><b>Cadastro grátis (sem cartão):</b> ${p.cadastro}<br>
+  <a href="${p.urlCadastro}" target="_blank" rel="noopener">Abrir página de cadastro/chave ↗</a></small></p>
+  <div class="grid">
+  <label>Chave da API (fica só neste aparelho)<input id="ia_chave_${p.id}" type="password" value="${esc(c.chave)}" autocomplete="off" placeholder="cole a chave aqui"></label>
+  ${p.id==='cloudflare'?`<label>Account ID<input id="ia_conta_cloudflare" value="${esc(c.conta)}" autocomplete="off" placeholder="cole o Account ID"></label>`:''}
+  <label>Modelo<input id="ia_modelo_${p.id}" value="${esc(c.modelo)}"></label>
+  <label>Usar no rodízio?<select id="ia_ativo_${p.id}"><option value="1" ${c.ativo?'selected':''}>Sim</option><option value="0" ${!c.ativo?'selected':''}>Não</option></select></label>
+  </div><p><small>Usos neste aparelho: ${c.usos||0}${c.ultimoUso?' · último: '+esc(c.ultimoUso.slice(0,16).replace('T',' ')):''}</small></p></details>`}).join('');
+ const ras=rascunhosIA.map((r,i)=>`<section style="border:2px solid #16a34a"><h3>📋 Conferir antes de salvar — ${esc(r.fornecedor||'fornecedor?')} <small>(${esc(r._origem||'')})</small></h3>
+  <div class="grid">
+  <label>Fornecedor<input id="r_forn_${i}" value="${esc(r.fornecedor)}"></label>
+  <label>CNPJ<input id="r_cnpj_${i}" value="${esc(r.cnpj)}"></label>
+  <label>UF do fornecedor<input id="r_uf_${i}" maxlength="2" value="${esc(r.uf)}"></label>
+  <label>Frete total R$<input id="r_frete_${i}" type="number" step="0.01" value="${r.frete||0}"></label>
+  <label>Prazo entrega (dias)<input id="r_pe_${i}" type="number" value="${r.prazoEntregaDias||0}"></label>
+  <label>Prazo pagamento (dias)<input id="r_pp_${i}" type="number" value="${r.prazoPagamentoDias||0}"></label>
+  </div>
+  <div class="scroll"><table><tr><th>Produto</th><th>NCM</th><th>Qtd</th><th>Un</th><th>Valor unit. R$</th><th>Total</th><th></th></tr>
+  ${r.itens.map((it,j)=>`<tr><td><input id="r_prod_${i}_${j}" value="${esc(it.produto)}"></td>
+   <td><input id="r_ncm_${i}_${j}" value="${esc(it.ncm||'')}" style="width:90px"></td>
+   <td><input id="r_qtd_${i}_${j}" type="number" step="any" value="${it.quantidade}" oninput="document.getElementById('r_tot_${i}_${j}').textContent=( (+this.value||0)*(+document.getElementById('r_val_${i}_${j}').value||0)).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})" style="width:80px"></td>
+   <td><input id="r_un_${i}_${j}" value="${esc(it.unidade)}" style="width:60px"></td>
+   <td><input id="r_val_${i}_${j}" type="number" step="0.01" value="${it.valorUnitario}" oninput="document.getElementById('r_tot_${i}_${j}').textContent=( (+this.value||0)*(+document.getElementById('r_qtd_${i}_${j}').value||0)).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})" style="width:110px"></td>
+   <td><b id="r_tot_${i}_${j}">${brl(it.quantidade*it.valorUnitario)}</b></td><td><button class="small danger" onclick="removerItemRascunho(${i},${j})">✕</button></td></tr>`).join('')}
+  </table></div>
+  <p><small>Soma dos itens + frete: <b>${brl(r.itens.reduce((s,it)=>s+it.quantidade*it.valorUnitario,0)+(r.frete||0))}</b>${r.valorTotalNF?' · Total do documento (NF): <b>'+brl(r.valorTotalNF)+'</b> — confira se bate (diferença pode ser imposto/desconto).':''}</small></p>
+  ${r.condicoes?`<p><small>Condições: ${esc(r.condicoes)}</small></p>`:''}
+  <p><button onclick="salvarRascunhoIA(${i})">✅ Conferi — lançar no sistema</button>
+  <button class="sec" onclick="descartarRascunho(${i})">Descartar</button></p>
+  <p><small>Ao lançar: cria pedido "Em cotação" por item ou soma a cotação no pedido aberto do mesmo produto. Depois veja a decisão em Mapa Cotações.</small></p>
+  </section>`).join('');
+ return `<section><h2>🤖 IA Cotações — leitura automática de PDF/XML</h2>
+ <p><small>Baixe aqui os arquivos de cotação que recebeu (<b>PDF ou XML</b>, vários de uma vez). O sistema lê no aparelho; se tiver chave de IA grátis configurada, a IA organiza os campos. <b>Você confere tudo antes de salvar</b> — nada entra errado calado. Sem chave, a leitura local por regras já funciona para XML e PDF com texto e <b>nada sai do aparelho</b>. Com chave, o <b>texto da cotação é enviado</b> ao provedor de IA da vez (Google/Groq/OpenRouter) — não envie documento sigiloso.</small></p>
+ <div class="grid"><label>Arquivos de cotação (.pdf, .xml, .txt)<input id="ia_arqs" type="file" accept=".pdf,.xml,.txt" multiple></label></div>
+ <p><button onclick="processarArquivosIA()">📥 Ler cotações</button></p>
+ <details><summary>Ou cole o texto da cotação (WhatsApp/e-mail)</summary>
+ <textarea id="ia_texto" rows="6" placeholder="Cole aqui o texto da cotação..."></textarea>
+ <p><button class="sec" onclick="processarTextoIA()">Ler texto colado</button></p></details>
+ <div id="ia_status">${statusIA}</div>
+ ${ras}
+ <h3>🔁 APIs grátis em rodízio (não gasta créditos do Muse)</h3>
+ <p><small>O sistema tenta na ordem abaixo; bateu no limite de uma, <b>troca para a próxima sozinha</b>. As chaves ficam <b>só neste aparelho</b> — nunca vão para o repositório público nem para o backup. Cadastre pelo menos 2 para o rodízio funcionar bem. Nenhuma pede cartão; se algum site pedir cartão, pare e não cadastre.</small></p>
+ ${prov}
+ <p><button onclick="salvarChavesIA()">Salvar chaves neste aparelho</button>
+ <button class="sec" onclick="testarIA()">Testar rodízio agora</button></p>
+ <h3>🧾 Seus dados para o cálculo de tributos</h3>
+ <div class="grid">
+ <label>Sua UF (destino)<input id="cfg_ufDestino" maxlength="2" value="${esc(cfg.ufDestino||'BA')}"></label>
+ <label>Seu regime<select id="cfg_regime">${['Lucro Real','Lucro Presumido','Simples Nacional'].map(x=>`<option ${cfg.regime===x?'selected':''}>${x}</option>`).join('')}</select></label>
+ <label>ST padrão nas comparações?<select id="cfg_stPadrao"><option ${cfg.stPadrao==='Não'?'selected':''}>Não</option><option ${cfg.stPadrao==='Sim'?'selected':''}>Sim</option></select></label>
+ ${campo('cfg_mvaPadrao','MVA padrão % (se tiver ST)',cfg.mvaPadrao??40,'number')}
+ </div><p><button class="sec" onclick="salvarCfgIA()">Salvar</button></p>
+ <p><small>Base de alíquotas atualizada em ${BASE_TRIBUTOS.atualizadaEm}, editável na tela Tributos. ${BASE_TRIBUTOS.nota}</small></p>
+ </section>`;
+}
+function salvarChavesIA(){
+ const cfgs=carregarIA();
+ for(const c of cfgs){c.chave=$('ia_chave_'+c.id).value.trim();
+  c.modelo=$('ia_modelo_'+c.id).value.trim();if(c.id==='openrouter'&&c.modelo&&!/:free$/.test(c.modelo))c.modelo+=':free';c.ativo=$('ia_ativo_'+c.id).value==='1';
+  if(c.id==='cloudflare')c.conta=$('ia_conta_cloudflare').value.trim();}
+ statusIA=salvarIA(cfgs)?'<p class="ok">✅ Chaves salvas só neste aparelho.</p>':'<p class="warn">⚠️ Não consegui salvar as chaves (memória do aparelho cheia). Faça backup e apague registros antigos.</p>';render();
+}
+function salvarCfgIA(){
+ DB.config.ufDestino=$('cfg_ufDestino').value.trim().toUpperCase()||'BA';
+ DB.config.regime=$('cfg_regime').value;DB.config.stPadrao=$('cfg_stPadrao').value;
+ DB.config.mvaPadrao=+$('cfg_mvaPadrao').value||40;salvar();
+ statusIA='<p class="ok">✅ Dados de tributos salvos.</p>';render();
+}
+async function testarIA(){
+ statusIA='<p>Testando o rodízio…</p>';render();
+ const cfgs=carregarIA();
+ const r=await chamarIA('Responda somente o JSON {"fornecedor":"TESTE","itens":[]}',cfgs);
+ salvarIA(cfgs);
+ statusIA=r.texto?`<p class="ok">✅ Rodízio funcionando — respondeu: <b>${esc(r.provedor)}</b>${r.tentativas.length?' (antes: '+r.tentativas.map(t=>esc(t.id)+': '+esc(t.erro)).join('; ')+')':''}</p>`
+  :'<p class="warn">Nenhuma API respondeu. '+(r.tentativas.length?r.tentativas.map(t=>esc(t.id)+': '+esc(t.erro)).join('; '):'Cadastre pelo menos uma chave acima.')+'</p>';
+ render();
+}
+async function organizarComIA(texto,origem){
+ const cfgs=carregarIA();let via=cfgs.some(c=>c.ativo&&c.chave)?'leitura local':'leitura local (sem IA configurada)';
+ let rasc=null;
+ if(cfgs.some(c=>c.ativo&&c.chave)){
+  const r=await chamarIA(montarPromptCotacao(texto),cfgs);salvarIA(cfgs);
+  if(r.texto){try{rasc=parseRespostaIA(r.texto);via='IA '+r.provedor}catch(e){}}
+  if(!rasc&&r.tentativas.length)via='leitura local (IA: '+r.tentativas.map(t=>t.id+' '+t.erro).join('; ')+')';
+ }
+ const local=parseTextoCotacao(texto);
+ if(!rasc){via+=' · IA não devolveu JSON válido, usei leitura local';rasc=local;}
+ else if(local.itens.length>rasc.itens.length){via+=' · IA achou menos itens que a leitura local, usei a local';rasc=local;}
+ if(String(texto).length>12000)via+=' · ⚠️ texto longo cortado em 12 mil caracteres para a IA — confira se faltou item';
+ rasc._origem=origem+' · '+via;return rasc;
+}
+async function processarArquivosIA(){
+ const arqs=[...$('ia_arqs').files];
+ if(!arqs.length){statusIA='<p class="warn">Escolha os arquivos primeiro.</p>';render();return}
+ statusIA='<p>Lendo '+arqs.length+' arquivo(s)…</p>';render();
+ const msgs=[];
+ for(const arq of arqs){
+  if(arq.size>15*1024*1024){msgs.push('⚠️ '+arq.name+': arquivo maior que 15 MB — peça uma versão menor ao fornecedor.');continue}
+  try{
+   let rasc;
+   if(/\.xml$/i.test(arq.name)){rasc=parseXMLCotacao(await arq.text());rasc._origem=arq.name+' · XML local';
+    if(!rasc.itens.length)rasc=await organizarComIA(await arq.text(),arq.name);}
+   else if(/\.pdf$/i.test(arq.name)){
+    const texto=await extrairTextoPDF(new Uint8Array(await arq.arrayBuffer()));
+    if(texto.replace(/\s/g,'').length<40){msgs.push('⚠️ '+arq.name+': não consegui extrair texto (pode ser foto/escaneado ou fonte incorporada). Peça o PDF original/XML ao fornecedor ou cole o texto da cotação abaixo.');continue}
+    rasc=await organizarComIA(texto,arq.name);}
+   else rasc=await organizarComIA(await arq.text(),arq.name);
+   if(rasc.itens.length){rascunhosIA.push(rasc);persistirRascunhos();msgs.push('✅ '+arq.name+': '+rasc.itens.length+' item(ns) de '+(rasc.fornecedor||'?')+' — confira abaixo.');}
+   else msgs.push('⚠️ '+arq.name+': não achei itens com preço. Confira o arquivo ou cole o texto.');
+  }catch(e){msgs.push('⚠️ '+arq.name+': erro ao ler ('+e.message+').')}
+ }
+ statusIA='<p class="ok">'+msgs.map(esc).join('<br>')+'</p>';render();
+}
+async function processarTextoIA(){
+ const texto=$('ia_texto').value.trim();
+ if(!texto){statusIA='<p class="warn">Cole o texto primeiro.</p>';render();return}
+ statusIA='<p>Lendo texto…</p>';render();
+ const rasc=await organizarComIA(texto,'texto colado');
+ if(rasc.itens.length){rascunhosIA.push(rasc);persistirRascunhos();statusIA='<p class="ok">✅ '+rasc.itens.length+' item(ns) — confira abaixo antes de salvar.</p>';}
+ else statusIA='<p class="warn">Não achei itens com preço nesse texto. Confira se tem produto, quantidade e valor.</p>';
+ render();
+}
+function salvarRascunhoIA(i){
+ capturarRascunhos();const r=rascunhosIA[i];
+ r.fornecedor=$('r_forn_'+i).value.trim();r.cnpj=$('r_cnpj_'+i).value.trim();
+ r.uf=$('r_uf_'+i).value.trim().toUpperCase();r.frete=+$('r_frete_'+i).value||0;
+ r.prazoEntregaDias=+$('r_pe_'+i).value||0;r.prazoPagamentoDias=+$('r_pp_'+i).value||0;
+ r.itens=r.itens.map((it,j)=>({...it,produto:$('r_prod_'+i+'_'+j).value.trim(),
+  ncm:$('r_ncm_'+i+'_'+j).value.trim(),quantidade:+$('r_qtd_'+i+'_'+j).value||1,
+  unidade:$('r_un_'+i+'_'+j).value.trim()||'un',valorUnitario:+$('r_val_'+i+'_'+j).value||0}))
+  .filter(it=>it.produto&&it.valorUnitario>0);
+ if(!r.fornecedor||!r.itens.length){alert('Confira fornecedor e itens com valor.');return}
+ const feitos=aplicarRascunho(DB,r,hoje(),uid);
+ rascunhosIA.splice(i,1);persistirRascunhos();salvar();
+ statusIA='<p class="ok">✅ Lançado: '+feitos.map(f=>esc(f.produto)+' ('+esc(f.acao)+')').join('; ')+'. Veja a decisão em <b>Mapa Cotações</b>.</p>';
+ render();
+}
+function salvarBaseTributos(){
+ DB.baseTributos=DB.baseTributos||{};
+ for(const uf in BASE_TRIBUTOS.icmsInterno){const el=$('base_'+uf);
+  if(el&&+el.value>0)DB.baseTributos[uf]=+el.value;}
+ salvar();alert('Base de alíquotas salva neste aparelho.');
+}
+
 carregar();atualizarDatalists();render();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
