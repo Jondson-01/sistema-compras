@@ -1,40 +1,41 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sistema de Compras do Jondson</title>
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#14532d">
-<script>try{var t=localStorage.getItem("comprasTema");if(t)document.documentElement.dataset.theme=t;else if(matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1e1b4b">
+<script>try{var t=localStorage.getItem("comprasTema");if(t)document.documentElement.dataset.theme=t;else document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
- --bg:#eef1ee;--surface:#ffffff;--surface-2:#f6f8f6;--text:#17251b;--muted:#5b6b60;
- --border:#dde5dd;--brand:#14532d;--brand-2:#16a34a;--brand-soft:#e8f5ec;
- --sidebar:#0d2818;--sidebar-text:#cfe3d4;--sidebar-active:#1d4a2c;
- --danger:#dc2626;--danger-bg:#fef2f2;--warn:#a16207;--warn-bg:#fefce8;--ok-bg:#e8f5ec;
- --shadow:0 1px 2px rgba(16,40,24,.06),0 8px 24px -12px rgba(16,40,24,.18);
+ --bg:#dfe3fb;--surface:#fbfbff;--surface-2:#eceeff;--text:#191b36;--muted:#5a5e7d;
+ --border:#ccd1f0;--brand:#3730a3;--brand-2:#6d28d9;--brand-soft:#e7e5ff;
+ --sidebar:#17173d;--sidebar-text:#d6d8f7;--sidebar-active:#4c1d95;
+ --danger:#dc2626;--danger-bg:#fef2f2;--warn:#92400e;--warn-bg:#fef3c7;--ok-bg:#e2f5e9;
+ --shadow:0 1px 2px rgba(30,27,75,.08),0 10px 28px -12px rgba(76,29,149,.35);
  --radius:14px;--radius-s:10px;
 }
 html[data-theme="dark"]{
- --bg:#0e1511;--surface:#16201a;--surface-2:#1b2820;--text:#e7f0e9;--muted:#9db3a4;
- --border:#26362c;--brand:#22c55e;--brand-2:#22c55e;--brand-soft:#17301f;
- --sidebar:#0a1a10;--sidebar-text:#b9d2c0;--sidebar-active:#1d4a2c;
- --danger:#f87171;--danger-bg:#2b1616;--warn:#facc15;--warn-bg:#2a2410;--ok-bg:#17301f;
- --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.6);
+ --bg:#0b0d2b;--surface:#171a3d;--surface-2:#20234c;--text:#eeefff;--muted:#aeb4dc;
+ --border:#33376b;--brand:#a5b4fc;--brand-2:#7c3aed;--brand-soft:#2a2a63;
+ --sidebar:#101032;--sidebar-text:#cdd1f8;--sidebar-active:#5b21b6;
+ --danger:#f87171;--danger-bg:#3a1725;--warn:#fcd34d;--warn-bg:#33270e;--ok-bg:#123527;
+ --shadow:0 1px 2px rgba(0,0,0,.45),0 12px 30px -12px rgba(0,0,0,.7);
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:var(--bg);color:var(--text);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:linear-gradient(135deg,#c7d2fe 0%,#ddd6fe 45%,#bfdbfe 100%) fixed;color:var(--text);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+html[data-theme="dark"] body{background:linear-gradient(135deg,#0b0d2b 0%,#1e1b4b 55%,#2e1065 100%) fixed}
 .layout{display:flex;min-height:100vh}
 /* ===== Menu lateral ===== */
-aside#sidebar{width:248px;flex:0 0 248px;background:linear-gradient(180deg,var(--sidebar),#08170e);color:var(--sidebar-text);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:40;transition:transform .25s ease}
+aside#sidebar{width:248px;flex:0 0 248px;background:linear-gradient(180deg,#131336 0%,#2e1065 58%,#1e1b4b 100%);box-shadow:6px 0 28px -12px rgba(30,27,75,.55);color:var(--sidebar-text);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:40;transition:transform .25s ease}
 .brand{display:flex;gap:10px;align-items:center;padding:18px 16px 14px;border-bottom:1px solid rgba(255,255,255,.08)}
-.brand .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#22c55e,#14532d);display:grid;place-items:center;font-size:21px;box-shadow:0 6px 16px -6px rgba(34,197,94,.7)}
+.brand .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#38bdf8,#6366f1 55%,#a855f7);display:grid;place-items:center;font-size:21px;box-shadow:0 8px 18px -6px rgba(124,58,237,.85)}
 .brand b{color:#fff;font-size:16px;display:block;line-height:1.15}
 .brand span{font-size:11.5px;opacity:.75}
 nav#nav{flex:1;overflow-y:auto;padding:10px 10px 16px;display:flex;flex-direction:column;gap:2px}
 nav#nav .grupo{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;opacity:.55;margin:14px 8px 5px;font-weight:700}
 nav#nav button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:transparent;color:var(--sidebar-text);border:0;border-left:3px solid transparent;border-radius:9px;padding:9px 10px;font-weight:600;font-size:14px;cursor:pointer;transition:background .15s,color .15s}
 nav#nav button:hover{background:rgba(255,255,255,.07);color:#fff}
-nav#nav button.on{background:var(--sidebar-active);color:#fff;border-left-color:#4ade80}
+nav#nav button.on{background:linear-gradient(90deg,#4c1d95,#6d28d9);color:#fff;border-left-color:#38bdf8;box-shadow:0 6px 16px -8px rgba(124,58,237,.9)}
 .side-foot{padding:12px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}
 .side-foot .quem{color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-foot button{margin-top:8px;width:100%}
@@ -50,7 +51,7 @@ header.topbar .sub{font-size:12.5px;color:var(--muted)}
 .ok-dot{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
 .warn-dot{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.18)}
 main{max-width:1180px;width:100%;margin:0 auto;padding:18px}
-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:0 0 16px;box-shadow:var(--shadow)}
+section{background:linear-gradient(180deg,var(--surface),var(--surface-2));border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:0 0 16px;box-shadow:var(--shadow)}
 h2{margin:2px 0 12px;font-size:20px;letter-spacing:-.01em}
 h3{margin:20px 0 8px;font-size:15px}
 h4{margin:16px 0 6px;font-size:14px}
@@ -58,15 +59,16 @@ h4{margin:16px 0 6px;font-size:14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px}
 .card{background:var(--surface-2);border:1px solid var(--border);border-top:3px solid var(--brand-2);border-radius:12px;padding:14px;transition:transform .15s,box-shadow .15s}
 .card:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.cards .card:nth-child(4n+1){border-top-color:#4f46e5}.cards .card:nth-child(4n+2){border-top-color:#9333ea}.cards .card:nth-child(4n+3){border-top-color:#0284c7}.cards .card:nth-child(4n+4){border-top-color:#c026d3}
 .card b{display:block;font-size:23px;color:var(--brand);letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0}
 .card span{font-size:12px;color:var(--muted)}
 .card.alert{background:var(--danger-bg);border-top-color:var(--danger)}.card.alert b{color:var(--danger)}
 .card.warnc{background:var(--warn-bg);border-top-color:#eab308}.card.warnc b{color:var(--warn)}
-button{background:var(--brand-2);color:#fff;border:0;border-radius:var(--radius-s);padding:10px 14px;font-weight:700;cursor:pointer;font-size:14px;transition:filter .15s,transform .1s}
+button{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;box-shadow:0 6px 16px -8px rgba(109,40,217,.8);border:0;border-radius:var(--radius-s);padding:10px 14px;font-weight:700;cursor:pointer;font-size:14px;transition:filter .15s,transform .1s}
 button:hover{filter:brightness(1.07)}button:active{transform:scale(.98)}
 button.sec{background:var(--surface-2);color:var(--text);border:1px solid var(--border)}
 button.danger{background:var(--danger)}button.small{padding:5px 10px;font-size:12px;border-radius:8px}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(34,197,94,.45);outline-offset:1px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(139,92,246,.55);outline-offset:1px}
 label{font-size:13px;font-weight:600;display:block}
 input,select,textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:var(--radius-s);margin-top:4px;font-size:14px;background:var(--surface);color:var(--text)}
 .scroll{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin-top:10px}
@@ -84,7 +86,7 @@ tbody tr:hover,tr:hover td{background:var(--surface-2)}
 .big{font-size:22px;font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
 small{color:var(--muted)}
 .bar-row{display:grid;grid-template-columns:44px 1fr 118px;gap:10px;align-items:center;margin:5px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
-.bar{height:18px;background:linear-gradient(90deg,var(--brand),var(--brand-2));border-radius:5px;min-width:2px;transition:width .4s ease}
+.bar{height:18px;background:linear-gradient(90deg,#2563eb,#7c3aed,#c026d3);border-radius:5px;min-width:2px;transition:width .4s ease}
 .bar-bg{background:var(--surface-2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
 details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
 .rodape{font-size:12.5px;color:var(--muted);max-width:1180px;margin:0 auto;padding:0 18px 22px}
@@ -1326,7 +1328,7 @@ function vIA(){
   <label>Modelo<input id="ia_modelo_${p.id}" value="${esc(c.modelo)}"></label>
   <label>Usar no rodízio?<select id="ia_ativo_${p.id}"><option value="1" ${c.ativo?'selected':''}>Sim</option><option value="0" ${!c.ativo?'selected':''}>Não</option></select></label>
   </div><p><small>Usos neste aparelho: ${c.usos||0}${c.ultimoUso?' · último: '+esc(c.ultimoUso.slice(0,16).replace('T',' ')):''}</small></p></details>`}).join('');
- const ras=rascunhosIA.map((r,i)=>`<section style="border:2px solid #16a34a"><h3>📋 Conferir antes de salvar — ${esc(r.fornecedor||'fornecedor?')} <small>(${esc(r._origem||'')})</small></h3>
+ const ras=rascunhosIA.map((r,i)=>`<section style="border:2px solid #7c3aed"><h3>📋 Conferir antes de salvar — ${esc(r.fornecedor||'fornecedor?')} <small>(${esc(r._origem||'')})</small></h3>
   <div class="grid">
   <label>Fornecedor<input id="r_forn_${i}" value="${esc(r.fornecedor)}"></label>
   <label>CNPJ<input id="r_cnpj_${i}" value="${esc(r.cnpj)}"></label>
