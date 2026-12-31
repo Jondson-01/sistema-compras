@@ -2,40 +2,128 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sistema de Compras do Jondson</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#14532d">
+<script>try{var t=localStorage.getItem("comprasTema");if(t)document.documentElement.dataset.theme=t;else if(matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f4f6f4;color:#17251b}
-header{background:#14532d;color:#fff;padding:14px 16px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;font-size:13px;opacity:.9}
-main{max-width:1100px;margin:auto;padding:12px}
-nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}nav button{background:#e5e7eb;color:#111}
-nav button.on{background:#14532d;color:#fff}
-button{background:#16a34a;color:#fff;border:0;border-radius:10px;padding:10px 13px;font-weight:700;cursor:pointer;font-size:14px}
-button.sec{background:#e5e7eb;color:#111}button.danger{background:#dc2626}button.small{padding:5px 9px;font-size:12px;border-radius:8px}
-section{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #0001}
-h2{margin:4px 0 10px;font-size:19px}h3{margin:16px 0 6px;font-size:15px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.card{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px}.card b{display:block;font-size:20px;color:#14532d}
-.card span{font-size:12px;color:#444}.card.alert{background:#fef2f2;border-color:#fecaca}.card.alert b{color:#b91c1c}
-.card.warnc{background:#fefce8;border-color:#fde68a}.card.warnc b{color:#a16207}
-label{font-size:13px;font-weight:600;display:block}input,select,textarea{width:100%;padding:9px;border:1px solid #bbb;border-radius:9px;margin-top:4px;font-size:14px;background:#fff}
-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{border-bottom:1px solid #e5e7eb;padding:7px 6px;text-align:left;vertical-align:top}
-th{background:#f0fdf4}.best{background:#dcfce7;font-weight:700}.scroll{overflow-x:auto}
-.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#e5e7eb}
-.badge.red{background:#fecaca;color:#7f1d1d}.badge.yellow{background:#fde68a;color:#713f12}.badge.green{background:#bbf7d0;color:#14532d}
-.warn{background:#fef9c3;padding:10px;border-radius:9px;font-size:13px}.ok{background:#dcfce7;padding:10px;border-radius:9px;font-size:13px}
-.big{font-size:21px;font-weight:800;color:#14532d}small{color:#555}.bar-row{display:grid;grid-template-columns:90px 1fr 110px;gap:8px;align-items:center;margin:4px 0;font-size:12px}
-.bar{height:16px;background:#16a34a;border-radius:4px;min-width:2px}.bar-bg{background:#e5e7eb;border-radius:4px}
+:root{
+ --bg:#eef1ee;--surface:#ffffff;--surface-2:#f6f8f6;--text:#17251b;--muted:#5b6b60;
+ --border:#dde5dd;--brand:#14532d;--brand-2:#16a34a;--brand-soft:#e8f5ec;
+ --sidebar:#0d2818;--sidebar-text:#cfe3d4;--sidebar-active:#1d4a2c;
+ --danger:#dc2626;--danger-bg:#fef2f2;--warn:#a16207;--warn-bg:#fefce8;--ok-bg:#e8f5ec;
+ --shadow:0 1px 2px rgba(16,40,24,.06),0 8px 24px -12px rgba(16,40,24,.18);
+ --radius:14px;--radius-s:10px;
+}
+html[data-theme="dark"]{
+ --bg:#0e1511;--surface:#16201a;--surface-2:#1b2820;--text:#e7f0e9;--muted:#9db3a4;
+ --border:#26362c;--brand:#22c55e;--brand-2:#22c55e;--brand-soft:#17301f;
+ --sidebar:#0a1a10;--sidebar-text:#b9d2c0;--sidebar-active:#1d4a2c;
+ --danger:#f87171;--danger-bg:#2b1616;--warn:#facc15;--warn-bg:#2a2410;--ok-bg:#17301f;
+ --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:var(--bg);color:var(--text);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.layout{display:flex;min-height:100vh}
+/* ===== Menu lateral ===== */
+aside#sidebar{width:248px;flex:0 0 248px;background:linear-gradient(180deg,var(--sidebar),#08170e);color:var(--sidebar-text);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:40;transition:transform .25s ease}
+.brand{display:flex;gap:10px;align-items:center;padding:18px 16px 14px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#22c55e,#14532d);display:grid;place-items:center;font-size:21px;box-shadow:0 6px 16px -6px rgba(34,197,94,.7)}
+.brand b{color:#fff;font-size:16px;display:block;line-height:1.15}
+.brand span{font-size:11.5px;opacity:.75}
+nav#nav{flex:1;overflow-y:auto;padding:10px 10px 16px;display:flex;flex-direction:column;gap:2px}
+nav#nav .grupo{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;opacity:.55;margin:14px 8px 5px;font-weight:700}
+nav#nav button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:transparent;color:var(--sidebar-text);border:0;border-left:3px solid transparent;border-radius:9px;padding:9px 10px;font-weight:600;font-size:14px;cursor:pointer;transition:background .15s,color .15s}
+nav#nav button:hover{background:rgba(255,255,255,.07);color:#fff}
+nav#nav button.on{background:var(--sidebar-active);color:#fff;border-left-color:#4ade80}
+.side-foot{padding:12px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px}
+.side-foot .quem{color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-foot button{margin-top:8px;width:100%}
+/* ===== Área principal ===== */
+.shell{flex:1;min-width:0;display:flex;flex-direction:column}
+header.topbar{position:sticky;top:0;z-index:30;background:var(--surface);background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:10px 18px;display:flex;align-items:center;gap:12px}
+header.topbar h1{margin:0;font-size:19px;letter-spacing:-.01em}
+header.topbar .sub{font-size:12.5px;color:var(--muted)}
+#btnMenu{display:none}
+.top-actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+#syncBar{font-size:12.5px;color:var(--muted);display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.dot{width:9px;height:9px;border-radius:99px;background:#9ca3af;display:inline-block;flex:0 0 9px}
+.ok-dot{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
+.warn-dot{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.18)}
+main{max-width:1180px;width:100%;margin:0 auto;padding:18px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:0 0 16px;box-shadow:var(--shadow)}
+h2{margin:2px 0 12px;font-size:20px;letter-spacing:-.01em}
+h3{margin:20px 0 8px;font-size:15px}
+h4{margin:16px 0 6px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px}
+.card{background:var(--surface-2);border:1px solid var(--border);border-top:3px solid var(--brand-2);border-radius:12px;padding:14px;transition:transform .15s,box-shadow .15s}
+.card:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.card b{display:block;font-size:23px;color:var(--brand);letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0}
+.card span{font-size:12px;color:var(--muted)}
+.card.alert{background:var(--danger-bg);border-top-color:var(--danger)}.card.alert b{color:var(--danger)}
+.card.warnc{background:var(--warn-bg);border-top-color:#eab308}.card.warnc b{color:var(--warn)}
+button{background:var(--brand-2);color:#fff;border:0;border-radius:var(--radius-s);padding:10px 14px;font-weight:700;cursor:pointer;font-size:14px;transition:filter .15s,transform .1s}
+button:hover{filter:brightness(1.07)}button:active{transform:scale(.98)}
+button.sec{background:var(--surface-2);color:var(--text);border:1px solid var(--border)}
+button.danger{background:var(--danger)}button.small{padding:5px 10px;font-size:12px;border-radius:8px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(34,197,94,.45);outline-offset:1px}
+label{font-size:13px;font-weight:600;display:block}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:var(--radius-s);margin-top:4px;font-size:14px;background:var(--surface);color:var(--text)}
+.scroll{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid var(--border);padding:9px 10px;text-align:left;vertical-align:top}
+th{background:var(--brand-soft);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--brand);position:sticky;top:0}
+tbody tr:hover,tr:hover td{background:var(--surface-2)}
+.best{background:var(--brand-soft)!important;font-weight:700}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:700;background:var(--surface-2);border:1px solid var(--border);white-space:nowrap}
+.badge.red{background:var(--danger-bg);color:var(--danger);border-color:transparent}
+.badge.yellow{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.badge.green{background:var(--ok-bg);color:var(--brand);border-color:transparent}
+.warn{background:var(--warn-bg);padding:11px 13px;border-radius:var(--radius-s);font-size:13px}
+.ok{background:var(--ok-bg);padding:11px 13px;border-radius:var(--radius-s);font-size:13px}
+.big{font-size:22px;font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
+small{color:var(--muted)}
+.bar-row{display:grid;grid-template-columns:44px 1fr 118px;gap:10px;align-items:center;margin:5px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
+.bar{height:18px;background:linear-gradient(90deg,var(--brand),var(--brand-2));border-radius:5px;min-width:2px;transition:width .4s ease}
+.bar-bg{background:var(--surface-2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
 details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
+.rodape{font-size:12.5px;color:var(--muted);max-width:1180px;margin:0 auto;padding:0 18px 22px}
+#backdrop{display:none}
+@media(max-width:900px){
+ aside#sidebar{position:fixed;left:0;top:0;transform:translateX(-105%);box-shadow:0 0 60px rgba(0,0,0,.45)}
+ body.menu-aberto aside#sidebar{transform:none}
+ #backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
+ body.menu-aberto #backdrop{display:block}
+ #btnMenu{display:inline-block}
+ header.topbar{padding:10px 12px}main{padding:12px}section{padding:15px}
+ .cards{grid-template-columns:repeat(auto-fit,minmax(142px,1fr))}
+ .card b{font-size:19px}
+ #syncBar{font-size:11px;max-width:46vw;justify-content:flex-end;text-align:right}
+ header.topbar{flex-wrap:wrap}
+}
 @media print{body>*{display:none!important}#printArea{display:block!important}}
 #printArea{display:none}
 </style></head><body>
-<header><h1>🛒 Sistema de Compras</h1><p>Seu sistema próprio, no lugar das planilhas — cotações com IA, análises, agenda, preços e tributos. Offline; dados neste aparelho (a leitura com IA envia o texto da cotação ao provedor escolhido).</p></header>
+<div class="layout">
+<aside id="sidebar">
+ <div class="brand"><div class="logo">🛒</div><div><b>Sistema de Compras</b><span>Gestão de compras e cotações</span></div></div>
+ <nav id="nav"></nav>
+ <div class="side-foot"><div class="quem" id="syncUser">Sem login</div><div id="syncSide">Dados neste aparelho</div>
+ <button class="sec small" onclick="alternarTema()">🌗 Claro / escuro</button></div>
+</aside>
+<div id="backdrop" onclick="document.body.classList.remove('menu-aberto');document.getElementById('btnMenu').setAttribute('aria-expanded','false')"></div>
+<div class="shell">
+<header class="topbar">
+ <button id="btnMenu" class="sec" aria-label="Abrir menu" aria-expanded="false" onclick="const a=document.body.classList.toggle('menu-aberto');this.setAttribute('aria-expanded',a)">☰</button>
+ <div><h1 id="tituloTela">Painel de controle</h1><div class="sub">Cotações com IA · análises · agenda · preços · tributos</div></div>
+ <div class="top-actions"><div id="syncBar"></div></div>
+</header>
 <main>
-<nav id="nav"></nav>
 <div id="app"></div>
-<p class="warn">Limites honestos: não integra ERP/SAP nem consulta Serasa/Neoway (pagos). Tributos são simulação — confirme NCM, convênio de ST e alíquota vigente com a contabilidade. Celular e PC têm dados separados até você exportar/importar o backup.</p>
 </main>
+<p class="rodape">Limites honestos: não integra ERP/SAP nem consulta Serasa/Neoway (pagos). Tributos são simulação — confirme NCM, convênio de ST e alíquota vigente com a contabilidade. Com login Google, os dados sincronizam entre celular e PC; sem login, ficam só neste aparelho (backup manual em Dados).</p>
+</div>
+</div>
 <div id="printArea"></div>
 <datalist id="dlForn"></datalist><datalist id="dlProd"></datalist>
 <script>
@@ -422,6 +510,105 @@ function aplicarRascunho(db,r,hojeStr,novoId){
    telefone:'',email:'',cidade:'',uf:r.uf||'',obs:r.condicoes||''});
  return feitos;
 }
+/* --- Sincronização v4: mescla segura entre aparelhos (funções puras) --- */
+const COLECOES_SYNC=['produtos','fornecedores','pedidos','contratos'];
+function hashTexto(s){let h1=5381,h2=52711;const t=String(s);for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h1=((h1<<5)+h1+c)|0;h2=((h2<<5)-h2+c*31)|0}return (h1>>>0).toString(36)+'-'+(h2>>>0).toString(36)}
+// Firestore devolve mapas com chaves ordenadas: toda comparação usa forma canônica.
+function jsonCanonico(v){
+ if(v===null||typeof v!=='object')return JSON.stringify(v===undefined?null:v);
+ if(Array.isArray(v))return '['+v.map(jsonCanonico).join(',')+']';
+ return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+jsonCanonico(v[k])).join(',')+'}';
+}
+function hashItem(x){return hashTexto(jsonCanonico(itemSemTs(x)))}
+function resumoConflito(x){const j=jsonCanonico(itemSemTs(x));return j.length>1500?{resumo:rotuloItem(x),hash:hashTexto(j)}:itemSemTs(x)}
+function itemSemTs(x){const c={...(x||{})};delete c._ts;return c}
+function rotuloItem(x){return (x&&(x.produto||x.descricao||x.empresa||x.numero||x.id))||'(sem nome)'}
+function mesclarColecao(local,remoto,lapLocal,lapRemoto,agora,colecao,baseHashes){
+ agora=agora||Date.now();
+ const lapides={};
+ for(const fonte of[lapLocal||{},lapRemoto||{}])
+  for(const id in fonte)lapides[id]=Math.max(lapides[id]||0,+fonte[id]||0);
+ const mapa=new Map(),conflitos=[];
+ for(const item of remoto||[])if(item&&item.id)mapa.set(String(item.id),item);
+ for(const item of local||[]){
+  if(!item||!item.id)continue;
+  const id=String(item.id),outro=mapa.get(id);
+  if(!outro){mapa.set(id,item);continue}
+  const hL=hashItem(item),hR=hashItem(outro);
+  if(hL===hR){mapa.set(id,(+item._ts||0)>=(+outro._ts||0)?item:outro);continue}
+  const tsL=+item._ts||0,tsR=+outro._ts||0;
+  const hBase=baseHashes?baseHashes[id]:undefined;
+  const localMudou=hBase!==undefined&&hL!==hBase,remotoMudou=hBase!==undefined&&hR!==hBase;
+  // Só um lado mudou desde o último sync: ele vence, mesmo com relógio atrasado.
+  const vencedor=(localMudou&&!remotoMudou)?item:(remotoMudou&&!localMudou)?outro:(tsL>=tsR?item:outro);
+  const perdedor=vencedor===item?outro:item;
+  mapa.set(id,vencedor);
+  // Conflito de verdade: os DOIS lados mudaram desde o último sync (base).
+  // Edição sequencial (só o outro aparelho mexeu) não é conflito.
+  // Sem base (primeira junção), versões diferentes do mesmo registro contam.
+  const ambosMudaram=hBase===undefined?true:(localMudou&&remotoMudou);
+  if(ambosMudaram)conflitos.push({quando:agora,colecao:colecao||'',id,
+   rotulo:rotuloItem(vencedor),
+   mantido:resumoConflito(vencedor),descartado:resumoConflito(perdedor),
+   motivo:'Alterado nos dois aparelhos; mantida a alteração mais recente.'});
+ }
+ const itens=[];
+ for(const [id,item] of mapa){
+  const lap=lapides[id]||0,ts=+item._ts||0;
+  if(lap&&lap>=ts)continue; // exclusão mais recente que o registro: fora
+  if(lap&&ts>lap)delete lapides[id]; // registro recriado/editado depois da exclusão
+  itens.push(item);
+ }
+ for(const id in lapides)if(agora-lapides[id]>180*864e5)delete lapides[id]; // lápide velha expira
+ return{itens,lapides,conflitos};
+}
+function mesclarDBs(local,remoto,agora,base){
+ agora=agora||Date.now();
+ const out=JSON.parse(JSON.stringify(local||{}));
+ const lapL=(local&&local._lapides)||{},lapR=(remoto&&remoto._lapides)||{};
+ out._lapides={};let conflitosNovos=[];
+ for(const col of COLECOES_SYNC){
+  const r=mesclarColecao((local||{})[col],(remoto||{})[col],lapL[col],lapR[col],agora,col,base?base[col]:undefined);
+  out[col]=r.itens;out._lapides[col]=r.lapides;conflitosNovos=conflitosNovos.concat(r.conflitos);
+ }
+ // Configuração e base de tributos: só um lado mudou → ele vence;
+ // os dois mudaram (ou primeira junção divergente) → mais recente + conflito registrado.
+ function mesclarBloco(valL,valR,tsL,tsR,hBase,colecao,rotulo,ehPadraoL){
+  if(valR===undefined||valR===null)return{valor:valL,ts:Math.max(tsL,tsR)};
+  const hL=hashTexto(jsonCanonico(valL===undefined?null:valL)),hR=hashTexto(jsonCanonico(valR));
+  if(hL===hR)return{valor:valL,ts:Math.max(tsL,tsR)};
+  const localMudou=hBase!==undefined&&hL!==hBase,remotoMudou=hBase!==undefined&&hR!==hBase;
+  const remotoVence=(remotoMudou&&!localMudou)?true:(localMudou&&!remotoMudou)?false:tsR>tsL;
+  const ambos=hBase!==undefined?(localMudou&&remotoMudou):!ehPadraoL;
+  if(ambos)conflitosNovos.push({quando:agora,colecao,id:colecao,rotulo,
+   mantido:resumoConflito(remotoVence?valR:(valL||{})),descartado:resumoConflito(remotoVence?(valL||{}):valR),
+   motivo:'Alterado nos dois aparelhos; mantida a alteração mais recente.'});
+  return remotoVence?{valor:JSON.parse(JSON.stringify(valR)),ts:tsR}:{valor:valL,ts:Math.max(tsL,tsR)};
+ }
+ const cfgPadrao={empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40};
+ const cfgEhPadrao=jsonCanonico({...cfgPadrao,...((local&&local.config)||{})})===jsonCanonico(cfgPadrao);
+ const rCfg=mesclarBloco(local&&local.config,remoto&&remoto.config,+(local&&local._configTs)||0,+(remoto&&remoto._configTs)||0,base?base.config:undefined,'config','Configurações/empresa',cfgEhPadrao);
+ if(rCfg.valor!==undefined)out.config=rCfg.valor;out._configTs=rCfg.ts;
+ const rBase=mesclarBloco(local&&local.baseTributos,remoto&&remoto.baseTributos,+(local&&local._baseTs)||0,+(remoto&&remoto._baseTs)||0,base?base.baseTributos:undefined,'baseTributos','Base de alíquotas',!(local&&local.baseTributos));
+ if(rBase.valor!==undefined&&rBase.valor!==null)out.baseTributos=rBase.valor;out._baseTs=rBase.ts;
+ // Histórico de conflitos: união sem duplicar, últimos 50
+ const vistos=new Set(),todos=[];
+ for(const c of[...(((local||{})._conflitos)||[]),...(((remoto||{})._conflitos)||[]),...conflitosNovos]){
+  const chave=(c.quando||0)+'|'+(c.colecao||'')+'|'+(c.id||'');
+  if(vistos.has(chave))continue;vistos.add(chave);todos.push(c);
+ }
+ out._conflitos=todos.sort((a,b)=>(a.quando||0)-(b.quando||0)).slice(-50);
+ out._migrado=true;
+ return{db:out,conflitosNovos};
+}
+function contarRegistros(db){return COLECOES_SYNC.reduce((s,c)=>s+(((db||{})[c]||[]).length),0)}
+function carimbarSemTs(db,agora){
+ agora=agora||Date.now();
+ for(const col of COLECOES_SYNC)for(const x of (db||{})[col]||[])if(!(+x._ts>0))x._ts=agora;
+ if(!(+db._configTs>0))db._configTs=agora;
+ if(db.baseTributos&&!(+db._baseTs>0))db._baseTs=agora;
+ return db;
+}
 /*PURE-END*/
 </script>
 <script>
@@ -459,16 +646,22 @@ function carregar(){
   }DB._migrado=true;salvar();}
  }catch(e){}
 }
-function salvar(){try{localStorage.setItem('comprasV2',JSON.stringify(DB))}catch(e){alert('⚠️ Não consegui salvar: memória do aparelho cheia para o sistema. Faça backup em Dados e apague registros antigos.')}atualizarDatalists()}
+function salvarLocal(){try{localStorage.setItem('comprasV2',JSON.stringify(DB))}catch(e){alert('⚠️ Não consegui salvar: memória do aparelho cheia para o sistema. Faça backup em Dados e apague registros antigos.')}atualizarDatalists()}
+function salvar(){rastrearMudancas();salvarLocal();agendarSync()}
 function atualizarDatalists(){
  $('dlForn').innerHTML=DB.fornecedores.map(f=>`<option value="${esc(f.empresa)}">`).join('');
  $('dlProd').innerHTML=DB.produtos.map(p=>`<option value="${esc(p.descricao)}">`).join('');
 }
 let tela='inicio',filtroAno=new Date().getFullYear(),filtroObra='Todas',editId=null,fichaProduto='',relPedido='';
 const TELAS=[['inicio','📊 Início'],['agenda','📆 Agenda'],['pedidos','🛒 Pedidos'],['produtos','📦 Produtos'],['precos','📈 Preços'],['fornecedores','🚚 Fornecedores'],['mapa','⚖️ Mapa Cotações'],['tributos','🧮 Tributos'],['contratos','📄 Contratos'],['relatorio','🧾 Relatório'],['mensagens','✉️ Mensagens'],['ia','🤖 IA Cotações'],['dados','⚙️ Dados']];
-function ir(t){tela=t;editId=null;render()}
+const NAV_GRUPOS=[['Visão geral',['inicio','agenda']],['Operação',['pedidos','produtos','precos','fornecedores','mapa']],['Financeiro e fiscal',['tributos','contratos','relatorio']],['Ferramentas',['mensagens','ia','dados']]];
+function ir(t){tela=t;editId=null;document.body.classList.remove('menu-aberto');const bm=$('btnMenu');if(bm)bm.setAttribute('aria-expanded','false');render();window.scrollTo(0,0)}
+function alternarTema(){const atual=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=atual;try{localStorage.setItem('comprasTema',atual)}catch(e){}}
 function render(){
- $('nav').innerHTML=TELAS.map(([k,n])=>`<button class="${tela===k?'on':''}" onclick="ir('${k}')">${n}</button>`).join('');
+ const mapaTelas=Object.fromEntries(TELAS);
+ $('nav').innerHTML=NAV_GRUPOS.map(([g,ks])=>`<div class="grupo">${g}</div>`+ks.map(k=>`<button class="${tela===k?'on':''}" ${tela===k?'aria-current="page"':''} onclick="ir('${k}')">${mapaTelas[k]}</button>`).join('')).join('');
+ const tt=$('tituloTela');if(tt)tt.textContent=(mapaTelas[tela]||'').replace(/^\S+\s/,'');
+ if(typeof atualizarBarraSync==='function')atualizarBarraSync();
  const fn={inicio:vInicio,agenda:vAgenda,pedidos:vPedidos,produtos:vProdutos,precos:vPrecos,fornecedores:vFornecedores,mapa:vMapa,tributos:vTributos,contratos:vContratos,relatorio:vRelatorio,mensagens:vMensagens,ia:vIA,dados:vDados}[tela];
  $('app').innerHTML=fn();
  if(tela==='tributos')calcularTributos();
@@ -869,14 +1062,14 @@ function gerarMsg(){
 }
 function vDados(){
  const cfg=DB.config;
- return `<section><h2>⚙️ Dados, importação e backup</h2>
+ return `<section><h2>⚙️ Dados, conta e backup</h2>${vSync()}
  <h3>📥 Importar da sua planilha</h3>
  <p><small>Selecione o arquivo da <b>Planilha Oficial do Comprador</b> (.xlsx) — o sistema lê as abas Pedidos, Produtos e Fornecedores e traz tudo para cá, sem enviar nada para fora do aparelho. Também aceita CSV (escolha o tipo antes). Reimportar atualiza os registros existentes (status, pagamento etc.), sem duplicar.</small></p>
  <div class="grid"><label>Tipo (só para CSV)<select id="imp_tipo"><option value="auto">Automático (xlsx)</option><option value="pedidos">Pedidos</option><option value="produtos">Produtos</option><option value="fornecedores">Fornecedores</option></select></label>
  <label>Arquivo .xlsx ou .csv<input id="imp_arq" type="file" accept=".xlsx,.csv"></label></div>
  <p><button onclick="importarArquivo()">Importar</button></p><div id="imp_res"></div>
  <h3>💾 Backup e exportação</h3>
- <p><small>Faça backup com frequência e use o mesmo arquivo para levar os dados do celular para o PC (e vice-versa): exporte aqui, importe lá.</small></p>
+ <p><small>Backup continua valendo mesmo com sincronização: exporte com frequência e guarde o arquivo. Restaurar substitui os dados deste aparelho e, se estiver logado, sincroniza o resultado.</small></p>
  <p><button onclick="exportarJSON()">Exportar backup completo (JSON)</button>
  <label style="display:inline-block;margin-left:8px">Restaurar backup <input id="bk_arq" type="file" accept=".json" onchange="restaurarJSON(this)"></label></p>
  <p><button class="sec" onclick="exportarCSV('pedidos')">Pedidos p/ Excel (CSV)</button>
@@ -911,7 +1104,7 @@ async function restaurarJSON(input){
  const arq=input.files[0];if(!arq)return;
  try{const dados=JSON.parse(await arq.text());
   if(!dados.pedidos||!dados.produtos)throw new Error('formato');
-  if(!confirm('Restaurar o backup substitui os dados atuais deste aparelho. Continuar?'))return;
+  if(!confirm('Restaurar o backup substitui os dados atuais deste aparelho'+(usuarioSync?' e sincroniza para a nuvem/outro aparelho':'')+'. Continuar?'))return;
   DB={...padrao(),...dados};DB.config={...padrao().config,...(dados.config||{})};sanitizarDB();
   salvar();render();alert('Backup restaurado.');
  }catch(e){alert('Arquivo de backup inválido.')}
@@ -931,7 +1124,7 @@ function exportarCSV(tipo){
   linhas=DB.fornecedores.map(f=>[f.empresa,f.razao,f.cnpj,f.contato,f.ramo,f.telefone,f.email,f.cidade,f.uf]);}
  baixar(tipo+'-'+hoje()+'.csv','\uFEFF'+[cab,...linhas].map(l=>l.map(csvEscape).join(';')).join('\r\n'),'text/csv');
 }
-function apagarTudo(){if(confirm('Apagar TODOS os dados deste aparelho? Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad');localStorage.removeItem('comprasIAv3');localStorage.removeItem('comprasRascunhosIA');rascunhosIA=[]}catch(e){}salvar();render()}}
+function apagarTudo(){if(confirm('Apagar TODOS os dados? Se estiver logado, a exclusão sincroniza para a nuvem e para o outro aparelho. Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad');localStorage.removeItem('comprasIAv3');localStorage.removeItem('comprasRascunhosIA');rascunhosIA=[]}catch(e){}salvar();render()}}
 function carregarExemplo(){
  if(DB.pedidos.length&&!confirm('Já há dados. Adicionar o exemplo mesmo assim?'))return;
  const forn=['Casa Forte Materiais','ConstruMax','Depósito Central'];
@@ -1269,6 +1462,259 @@ function salvarBaseTributos(){
  salvar();alert('Base de alíquotas salva neste aparelho.');
 }
 
-carregar();atualizarDatalists();render();
+/* ===== v4: Login Google + sincronização celular↔PC (Firebase Spark, grátis) =====
+   Configuração pública do Firebase pode ficar no código: quem protege os dados
+   são as regras do Firestore (cada usuário só acessa users/{seu uid}) + login.
+   Nenhuma chave secreta aqui. Chaves de IA continuam só no aparelho. */
+const FIREBASE_CONFIG_PADRAO=null; /* ← colar aqui a configuração do projeto Firebase antes de publicar (opcional: também dá para colar na tela Dados em cada aparelho) */
+let fbAuth=null,fbDb=null,usuarioSync=null,statusSyncTxt='Sincronização não configurada neste aparelho.';
+let ultimaSyncTxt=(()=>{try{return localStorage.getItem('comprasUltimaSync')||''}catch(e){return ''}})();
+let syncTimer=null,empurrandoSync=false,pendenteSync=false,ultimoHashRemoto='',ouvintesSync=[];
+let tentativasSync=0,syncGeracao=0,ouvindoAuth=false,retryTimer=null,renderPendente=false;
+function lerBaseSync(){try{return JSON.parse(localStorage.getItem('comprasBaseSync')||'null')}catch(e){return null}}
+function gravarBaseSync(){
+ const base={config:hashTexto(jsonCanonico(DB.config||{})),baseTributos:hashTexto(jsonCanonico(DB.baseTributos||null))};
+ for(const col of COLECOES_SYNC){base[col]={};for(const x of DB[col]||[])base[col][String(x.id)]=hashItem(x)}
+ try{localStorage.setItem('comprasBaseSync',JSON.stringify(base))}catch(e){}
+}
+let snapshotSync=null;
+function fotoDB(){return jsonCanonico({produtos:DB.produtos,fornecedores:DB.fornecedores,pedidos:DB.pedidos,contratos:DB.contratos,config:DB.config,baseTributos:DB.baseTributos||null})}
+function rastrearMudancas(){
+ if(!snapshotSync){snapshotSync=fotoDB();return}
+ let prev;try{prev=JSON.parse(snapshotSync)}catch(e){snapshotSync=fotoDB();return}
+ const agora=Date.now();DB._lapides=DB._lapides||{};
+ for(const col of COLECOES_SYNC){
+  DB._lapides[col]=DB._lapides[col]||{};
+  const antes=new Map((prev[col]||[]).map(x=>[String(x.id),x]));
+  const idsAgora=new Set();
+  for(const x of DB[col]||[]){
+   idsAgora.add(String(x.id));
+   const velho=antes.get(String(x.id));
+   if(!velho||hashItem(velho)!==hashItem(x))x._ts=agora;
+   if(DB._lapides[col][x.id]&&(+x._ts||0)>DB._lapides[col][x.id])delete DB._lapides[col][x.id];
+  }
+  for(const id of antes.keys())if(!idsAgora.has(id))DB._lapides[col][id]=agora;
+ }
+ if(jsonCanonico(prev.config)!==jsonCanonico(DB.config))DB._configTs=agora;
+ if(jsonCanonico(prev.baseTributos||null)!==jsonCanonico(DB.baseTributos||null))DB._baseTs=agora;
+ snapshotSync=fotoDB();
+}
+function cfgFirebase(){
+ if(FIREBASE_CONFIG_PADRAO)return FIREBASE_CONFIG_PADRAO;
+ try{const c=JSON.parse(localStorage.getItem('comprasFirebaseCfg')||'null');if(c&&c.apiKey&&c.projectId)return c}catch(e){}
+ return null;
+}
+function analisarCfgFirebase(texto){
+ const t=String(texto||'').trim();if(!t)throw new Error('vazio');
+ try{const j=JSON.parse(t);if(j.apiKey&&j.projectId)return j}catch(e){}
+ const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('formato');
+ let corpo=m[0].replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g,'$1"$2":').replace(/'/g,'"').replace(/,\s*}/g,'}');
+ const j=JSON.parse(corpo);
+ if(!j.apiKey||!j.projectId||!j.authDomain)throw new Error('faltam campos (apiKey, authDomain, projectId)');
+ return j;
+}
+function salvarCfgFirebase(){
+ try{
+  const cfg=analisarCfgFirebase($('fb_cfg').value);
+  localStorage.setItem('comprasFirebaseCfg',JSON.stringify(cfg));
+  statusSyncTxt='Configuração salva neste aparelho. Iniciando…';render();iniciarSync();
+ }catch(e){alert('Não entendi a configuração: '+e.message+'. Cole o bloco firebaseConfig completo que o Firebase mostra.')}
+}
+function carregarScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('sem internet para baixar o Firebase'));document.head.appendChild(s)})}
+async function iniciarSync(){
+ const cfg=cfgFirebase();
+ if(!cfg){statusSyncTxt='Sincronização não configurada. Veja o passo a passo em Dados → Conta e sincronização.';atualizarBarraSync();return}
+ try{
+  if(!window.firebase){
+   const base='https://www.gstatic.com/firebasejs/10.14.1/';
+   await carregarScript(base+'firebase-app-compat.js');
+   await carregarScript(base+'firebase-auth-compat.js');
+   await carregarScript(base+'firebase-firestore-compat.js');
+  }
+  if(firebase.apps.length&&(firebase.app().options.projectId!==cfg.projectId||firebase.app().options.apiKey!==cfg.apiKey||firebase.app().options.authDomain!==cfg.authDomain)){
+   syncGeracao++;tentativasSync=0;pararOuvintesSync();
+   try{localStorage.removeItem('comprasBaseSync')}catch(e){}
+   try{if(fbDb)await fbDb.terminate()}catch(e){}
+   await firebase.app().delete();fbAuth=null;fbDb=null;ouvindoAuth=false;usuarioSync=null;
+  }
+  if(!firebase.apps.length)firebase.initializeApp(cfg);
+  fbAuth=firebase.auth();fbDb=firebase.firestore();
+  try{await fbDb.enablePersistence({synchronizeTabs:true})}catch(e){/* aba duplicada/sem suporte: segue sem cache do Firestore */}
+  try{await fbAuth.getRedirectResult()}catch(e){statusSyncTxt='⚠️ Login não concluído: '+(e.message||e.code)}
+  if(!ouvindoAuth){ouvindoAuth=true;fbAuth.onAuthStateChanged(u=>{
+   usuarioSync=u;pararOuvintesSync();
+   if(u){statusSyncTxt='Conectado como '+u.email+'. Sincronizando…';ouvirRemoto();sincronizarAgora('login')}
+   else statusSyncTxt='Configurado. Entre com o Google para sincronizar celular e PC.';
+   atualizarBarraSync();if(tela==='dados')render();
+  });}
+ }catch(e){statusSyncTxt='⚠️ Não consegui iniciar a sincronização: '+e.message;atualizarBarraSync()}
+}
+async function entrarGoogle(){
+ if(!fbAuth){await iniciarSync();if(!fbAuth){alert(statusSyncTxt);return}}
+ const prov=new firebase.auth.GoogleAuthProvider();
+ try{await fbAuth.signInWithPopup(prov)}
+ catch(e){
+  if(e.code==='auth/popup-blocked'){
+   try{await fbAuth.signInWithRedirect(prov);return}catch(e2){}
+  }
+  alert('Não consegui entrar: '+(e.message||e.code));
+ }
+}
+async function sairSync(limpar){
+ if(!confirm(limpar?'Sair e apagar os dados DESTE aparelho? Os dados continuam na nuvem e nos outros aparelhos.':'Sair da conta neste aparelho? Os dados locais continuam aqui, mas param de sincronizar.'))return;
+ syncGeracao++;pararOuvintesSync();clearTimeout(syncTimer);
+ try{if(fbAuth)await fbAuth.signOut()}catch(e){}
+ usuarioSync=null;
+ if(limpar){
+  DB=padrao();DB._migrado=true;snapshotSync=null;rascunhosIA=[];
+  try{for(const k of['comprasIAv3','comprasRascunhosIA','comprasFirebaseCfg','comprasBaseSync','comprasUltimaSync','comprasSyncPendente','comprasCad'])localStorage.removeItem(k)}catch(e){}
+  salvarLocal();
+  ultimaSyncTxt='';
+  if(fbDb){try{await fbDb.terminate()}catch(e){}try{await fbDb.clearPersistence()}catch(e){}fbDb=null;fbAuth=null;ouvindoAuth=false;try{if(window.firebase&&firebase.apps.length)await firebase.app().delete()}catch(e){}}
+  render();
+ }
+ statusSyncTxt='Você saiu. Entre com o Google para sincronizar.';atualizarBarraSync();render();
+}
+function refDocSync(nome){return fbDb.collection('users').doc(usuarioSync.uid).collection('sistema').doc(nome)}
+async function puxarRemoto(){
+ const nomes=[...COLECOES_SYNC,'config'];
+ const snaps=await Promise.all(nomes.map(n=>refDocSync(n).get()));
+ const remoto={produtos:[],fornecedores:[],pedidos:[],contratos:[],_lapides:{},_conflitos:[]};
+ let existe=false;
+ snaps.forEach((snap,i)=>{
+  if(!snap.exists)return;existe=true;const d=snap.data()||{};
+  if(nomes[i]==='config'){remoto.config=d.config;remoto._configTs=d._configTs||0;remoto.baseTributos=d.baseTributos;remoto._baseTs=d._baseTs||0;remoto._conflitos=d._conflitos||[]}
+  else{remoto[nomes[i]]=d.itens||[];remoto._lapides[nomes[i]]=d.lapides||{}}
+ });
+ return{remoto,existe};
+}
+async function empurrarRemoto(){
+ const batch=fbDb.batch();const agora=Date.now();
+ for(const col of COLECOES_SYNC){
+  const itens=DB[col]||[];
+  const tamanho=new TextEncoder().encode(jsonCanonico({itens,lapides:(DB._lapides||{})[col]||{}})).length;
+  if(tamanho>900000)throw new Error('A coleção '+col+' passou de ~900 KB e não cabe num documento do plano grátis. Faça backup e fale com o Muse para fatiar.');
+  batch.set(refDocSync(col),{itens,lapides:(DB._lapides||{})[col]||{},atualizadoEm:agora});
+ }
+ const docConfig={config:DB.config,_configTs:DB._configTs||0,baseTributos:DB.baseTributos||null,_baseTs:DB._baseTs||0,_conflitos:DB._conflitos||[],atualizadoEm:agora};
+ if(new TextEncoder().encode(jsonCanonico(docConfig)).length>900000)throw new Error('Configurações/histórico de conflitos passaram de ~900 KB. Faça backup e fale com o Muse.');
+ batch.set(refDocSync('config'),docConfig);
+ await batch.commit();
+ ultimoHashRemoto=hashTexto(fotoDB());
+}
+async function sincronizarAgora(motivo){
+ if(!usuarioSync||!fbDb)return;
+ if(empurrandoSync){pendenteSync=true;return}
+ if(motivo==='manual'||motivo==='login')tentativasSync=0;
+ pendenteSync=false;
+ empurrandoSync=true;const geracao=syncGeracao;
+ const hashAntes=hashTexto(fotoDB());
+ try{
+  statusSyncTxt='Sincronizando…';atualizarBarraSync();
+  const{remoto,existe}=await puxarRemoto();
+  if(geracao!==syncGeracao||!usuarioSync)return;
+  const hashRemoto=existe?hashTexto(jsonCanonico({p:remoto.pedidos,pr:remoto.produtos,f:remoto.fornecedores,c:remoto.contratos,cfg:remoto.config||null,base:remoto.baseTributos||null,lap:remoto._lapides,conf:remoto._conflitos||[]})):'';
+  const localAntes=contarRegistros(DB);
+  const{db:mesclado,conflitosNovos}=mesclarDBs(DB,existe?remoto:{},Date.now(),existe?lerBaseSync():null);
+  DB=mesclado;DB.config={...padrao().config,...(DB.config||{})};sanitizarDB();
+  carimbarSemTs(DB,Date.now()); // migração: registro antigo ganha carimbo ao subir
+  salvarLocal();snapshotSync=fotoDB();
+  const hashMesclado=hashTexto(jsonCanonico({p:DB.pedidos,pr:DB.produtos,f:DB.fornecedores,c:DB.contratos,cfg:DB.config,base:DB.baseTributos||null,lap:DB._lapides,conf:DB._conflitos||[]}));
+  if(!existe||hashMesclado!==hashRemoto)await empurrarRemoto(); // sem mudança: não grava (evita pingue-pongue entre aparelhos)
+  if(geracao!==syncGeracao||!usuarioSync)return;
+  tentativasSync=0;gravarBaseSync();
+  ultimaSyncTxt=new Date().toLocaleString('pt-BR');
+  try{localStorage.setItem('comprasUltimaSync',ultimaSyncTxt);localStorage.removeItem('comprasSyncPendente')}catch(e){}
+  statusSyncTxt='✅ Sincronizado · '+ultimaSyncTxt+
+   (!existe&&localAntes?' · dados deste aparelho subiram para a nuvem (primeira entrada)':'')+
+   (conflitosNovos.length?' · ⚠️ '+conflitosNovos.length+' conflito(s) resolvido(s) pela alteração mais recente — veja em Dados':'');
+  const digitando=document.activeElement&&['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName);
+  if(hashTexto(fotoDB())!==hashAntes&&!digitando)render();
+  else{if(hashTexto(fotoDB())!==hashAntes)renderPendente=true;atualizarBarraSync()}
+ }catch(e){
+  try{localStorage.setItem('comprasSyncPendente','1')}catch(_){}
+  tentativasSync++;
+  if(navigator.onLine===false){
+   pendenteSync=true;
+   statusSyncTxt='📴 Sem internet: trabalhando offline. Sincroniza sozinho quando a internet voltar.';
+  }else if(tentativasSync<=6){
+   pendenteSync=true;
+   const espera=Math.min(120000,2000*Math.pow(2,tentativasSync-1));
+   statusSyncTxt='⚠️ Sincronização pendente: '+e.message+' (nova tentativa em '+Math.round(espera/1000)+'s)';
+   clearTimeout(retryTimer);retryTimer=setTimeout(()=>{retryTimer=null;sincronizarAgora('retry')},espera);
+  }else{
+   pendenteSync=false;
+   statusSyncTxt='⚠️ Não consegui sincronizar: '+e.message+' Confira as regras do Firestore e toque em Sincronizar agora em Dados.';
+  }
+  atualizarBarraSync();
+ }finally{
+  empurrandoSync=false;
+  if(pendenteSync&&navigator.onLine!==false&&motivo!=='retry'&&tentativasSync===0){pendenteSync=false;setTimeout(()=>sincronizarAgora('pendente'),800)}
+ }
+}
+function agendarSync(){
+ if(!usuarioSync||retryTimer){return} // backoff em curso: não furar a espera
+ clearTimeout(syncTimer);syncTimer=setTimeout(()=>sincronizarAgora('salvar'),1500);
+}
+function ouvirRemoto(){
+ pararOuvintesSync();
+ if(!usuarioSync||!fbDb)return;
+ for(const nome of[...COLECOES_SYNC,'config']){
+  const off=refDocSync(nome).onSnapshot(snap=>{
+   if(snap.metadata.hasPendingWrites)return; // é a nossa própria escrita
+   if(empurrandoSync)return;
+   if(retryTimer)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>sincronizarAgora('remoto'),600);
+  },()=>{});
+  ouvintesSync.push(off);
+ }
+}
+function pararOuvintesSync(){ouvintesSync.forEach(f=>{try{f()}catch(e){}});ouvintesSync=[]}
+document.addEventListener('focusout',()=>{if(renderPendente){renderPendente=false;setTimeout(render,50)}});
+window.addEventListener('online',()=>{tentativasSync=0;if(usuarioSync)sincronizarAgora('online');else if(cfgFirebase())iniciarSync()});
+window.addEventListener('offline',()=>{if(usuarioSync){statusSyncTxt='📴 Sem internet: trabalhando offline. Sincroniza sozinho quando voltar.';atualizarBarraSync()}});
+function atualizarBarraSync(){
+ const el=$('syncBar');if(!el)return;
+ const cfg=cfgFirebase();
+ el.innerHTML=usuarioSync
+  ?`<span class="dot ok-dot"></span> ${esc(usuarioSync.email||'')} · ${esc(statusSyncTxt)}`
+  :cfg?`<span class="dot warn-dot"></span> ${esc(statusSyncTxt)} <button class="small" onclick="entrarGoogle()">Entrar com Google</button>`
+  :`<span class="dot"></span> Modo só neste aparelho. <button class="small sec" onclick="ir('dados')">Ativar sincronização</button>`;
+ const u=$('syncUser');if(u)u.textContent=usuarioSync?(usuarioSync.email||''):'Sem login';
+ const sd=$('syncSide');if(sd)sd.textContent=usuarioSync?statusSyncTxt:(cfg?'Entre com Google em Dados':'Dados neste aparelho');
+}
+function vSync(){
+ const cfg=cfgFirebase();
+ const conflitos=(DB._conflitos||[]).slice(-10).reverse();
+ let h=`<h3>☁️ Conta e sincronização celular ↔ PC</h3>`;
+ if(!cfg){
+  h+=`<p><small>Hoje os dados ficam só neste aparelho. Com login Google + banco grátis na nuvem (Firebase, plano Spark — sem cartão), celular e PC logados veem os <b>mesmos dados</b>, atualizando sozinho; offline continua funcionando e sincroniza ao voltar a internet. As <b>chaves de IA continuam só no aparelho</b>, fora da nuvem.</small></p>
+  <details><summary>Passo a passo (uma vez só, ~5 min, sem cartão)</summary><ol style="font-size:13px;line-height:1.7">
+  <li>Abra <b>console.firebase.google.com</b> logado com seu Google e toque em <b>Adicionar projeto</b> (nome ex.: <i>sistema-compras</i>). Pode desativar o Google Analytics. <b>Não ative faturamento/billing</b> — o plano grátis Spark basta.</li>
+  <li>No menu <b>Criação → Authentication → Começar</b>, aba <b>Método de login</b>, ative <b>Google</b> e salve.</li>
+  <li>No menu <b>Criação → Firestore Database → Criar banco de dados</b>, escolha <b>modo de produção</b> e a região <b>southamerica-east1 (São Paulo)</b> se aparecer.</li>
+  <li>Ainda no Firestore, aba <b>Regras</b>: apague o conteúdo, cole as regras que estão no arquivo <b>firestore.rules</b> (o Muse te passa / está no guia) e toque em <b>Publicar</b>. É isso que garante que só você vê seus dados.</li>
+  <li>Volte à <b>Visão geral do projeto</b>, toque no ícone <b>&lt;/&gt; (Web)</b>, registre o app (apelido <i>compras</i>, <b>sem</b> marcar Firebase Hosting) e copie o bloco <b>firebaseConfig</b> que aparecer.</li>
+  <li>Cole o bloco no campo abaixo e salve. Depois toque em <b>Entrar com Google</b> aqui e no outro aparelho. (Melhor ainda: mande o bloco para o Muse embutir no sistema — aí não precisa colar em cada aparelho. Esse bloco é público por natureza; quem protege é login + regras.)</li>
+  <li>Se o login reclamar de domínio: Authentication → Configurações → <b>Domínios autorizados</b> → adicionar <b>jondson-01.github.io</b>.</li></ol></details>
+  <label>Bloco firebaseConfig<textarea id="fb_cfg" rows="6" placeholder='const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", ... };'></textarea></label>
+  <p><button onclick="salvarCfgFirebase()">Salvar configuração neste aparelho</button></p>`;
+ }else if(!usuarioSync){
+  h+=`<p class="ok">Configuração presente neste aparelho.</p><p>${esc(statusSyncTxt)}</p>
+  <p><button onclick="entrarGoogle()">Entrar com Google</button></p>
+  <p><small>Na primeira entrada, os dados que já estão neste aparelho sobem para a nuvem sem apagar nada daqui. Se o outro aparelho já tiver dados, os dois lados se juntam registro a registro.</small></p>`;
+ }else{
+  h+=`<p class="ok">Conectado como <b>${esc(usuarioSync.email||'')}</b>${ultimaSyncTxt?' · última sincronização: '+esc(ultimaSyncTxt):''}</p>
+  <p><small>${esc(statusSyncTxt)}</small></p>
+  <p><button onclick="sincronizarAgora('manual')">Sincronizar agora</button>
+  <button class="sec" onclick="sairSync(false)">Sair</button>
+  <button class="sec" onclick="sairSync(true)">Sair e limpar este aparelho</button></p>`;
+ }
+ if(conflitos.length)h+=`<h4>⚠️ Conflitos resolvidos (nada some calado)</h4><div class="scroll"><table><tr><th>Quando</th><th>Registro</th><th>O que aconteceu</th></tr>
+  ${conflitos.map(c=>`<tr><td>${new Date(c.quando).toLocaleString('pt-BR')}</td><td>${esc(c.rotulo||c.id)} <small>(${esc(c.colecao||'')})</small></td><td>${esc(c.motivo||'')}</td></tr>`).join('')}</table></div>
+  <p><small>A versão descartada fica guardada no histórico de conflitos do backup JSON.</small></p>`;
+ return h;
+}
+
+carregar();snapshotSync=fotoDB();atualizarDatalists();render();iniciarSync();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
