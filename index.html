@@ -1,0 +1,830 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sistema de Compras do Jondson</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#14532d">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f4f6f4;color:#17251b}
+header{background:#14532d;color:#fff;padding:14px 16px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;font-size:13px;opacity:.9}
+main{max-width:1100px;margin:auto;padding:12px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}nav button{background:#e5e7eb;color:#111}
+nav button.on{background:#14532d;color:#fff}
+button{background:#16a34a;color:#fff;border:0;border-radius:10px;padding:10px 13px;font-weight:700;cursor:pointer;font-size:14px}
+button.sec{background:#e5e7eb;color:#111}button.danger{background:#dc2626}button.small{padding:5px 9px;font-size:12px;border-radius:8px}
+section{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #0001}
+h2{margin:4px 0 10px;font-size:19px}h3{margin:16px 0 6px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.card{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px}.card b{display:block;font-size:20px;color:#14532d}
+.card span{font-size:12px;color:#444}.card.alert{background:#fef2f2;border-color:#fecaca}.card.alert b{color:#b91c1c}
+.card.warnc{background:#fefce8;border-color:#fde68a}.card.warnc b{color:#a16207}
+label{font-size:13px;font-weight:600;display:block}input,select,textarea{width:100%;padding:9px;border:1px solid #bbb;border-radius:9px;margin-top:4px;font-size:14px;background:#fff}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{border-bottom:1px solid #e5e7eb;padding:7px 6px;text-align:left;vertical-align:top}
+th{background:#f0fdf4}.best{background:#dcfce7;font-weight:700}.scroll{overflow-x:auto}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#e5e7eb}
+.badge.red{background:#fecaca;color:#7f1d1d}.badge.yellow{background:#fde68a;color:#713f12}.badge.green{background:#bbf7d0;color:#14532d}
+.warn{background:#fef9c3;padding:10px;border-radius:9px;font-size:13px}.ok{background:#dcfce7;padding:10px;border-radius:9px;font-size:13px}
+.big{font-size:21px;font-weight:800;color:#14532d}small{color:#555}.bar-row{display:grid;grid-template-columns:90px 1fr 110px;gap:8px;align-items:center;margin:4px 0;font-size:12px}
+.bar{height:16px;background:#16a34a;border-radius:4px;min-width:2px}.bar-bg{background:#e5e7eb;border-radius:4px}
+details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
+@media print{body>*{display:none!important}#printArea{display:block!important}}
+#printArea{display:none}
+</style></head><body>
+<header><h1>🛒 Sistema de Compras</h1><p>Seu sistema próprio, no lugar das planilhas — cotações, análises, agenda, preços e tributos. Offline, dados só neste aparelho.</p></header>
+<main>
+<nav id="nav"></nav>
+<div id="app"></div>
+<p class="warn">Limites honestos: não integra ERP/SAP nem consulta Serasa/Neoway (pagos). Tributos são simulação — confirme NCM, convênio de ST e alíquota vigente com a contabilidade. Celular e PC têm dados separados até você exportar/importar o backup.</p>
+</main>
+<div id="printArea"></div>
+<datalist id="dlForn"></datalist><datalist id="dlProd"></datalist>
+<script>
+/*PURE-START*/
+const SUL_SUDESTE=['SP','RJ','MG','PR','RS','SC'];
+function calcTributos(o){
+ const base=+o.valor+ +o.frete+ +o.seguro+ +o.desp;
+ const ufO=(o.ufO||'').toUpperCase(),ufD=(o.ufD||'').toUpperCase();
+ const aliqInt=+o.aliqInt/100,fcp=+o.fcp/100;
+ const origemSulSudeste=['SP','RJ','MG','PR','RS','SC'].includes(ufO);const destinoNorteNordesteCentro=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','PA','PB','PE','PI','RN','RO','RR','SE','TO'].includes(ufD);
+ const aliqOrigem=ufO===ufD?aliqInt:((origemSulSudeste&&destinoNorteNordesteCentro)?0.07:0.12);
+ const baseIcms=o.porDentro==='Sim'?base/(1-aliqOrigem):base;
+ const icms=baseIcms*aliqOrigem;
+ const credIcms=o.regime==='Lucro Real'?icms:0;
+ const temST=o.st==='Sim',mva=+o.mva/100;
+ const icmsST=temST?Math.max(0,base*(1+mva)*aliqInt-icms):0;
+ const credPis=o.regime==='Lucro Real'?base*+o.pis/100:0;
+ const credCofins=o.regime==='Lucro Real'?base*+o.cofins/100:0;
+ let difal=0,tipoDifal='Não aplicável';
+ if(ufO!==ufD){
+   if(o.tipo==='Compra para Revenda'){if(o.regime==='Simples Nacional'){difal=Math.max(0,base*(aliqInt+fcp-aliqOrigem));tipoDifal=temST?'Antecipação total':'Antecipação parcial';}}
+   else{difal=Math.max(0,base*(aliqInt+fcp-aliqOrigem));tipoDifal='DIFAL uso/consumo/ativo';}
+ }
+ const ipi=base*+o.ipi/100;
+ const tributos=icms+icmsST+difal+ipi,creditos=credIcms+credPis+credCofins,liquida=tributos-creditos;
+ const cfop=o.tipo==='Compra para Revenda'?(ufO===ufD?(temST?'1.403':'1.102'):(temST?'2.403':'2.102')):(o.tipo.includes('Uso')?(ufO===ufD?'1.556':'2.556'):(o.tipo.includes('Matéria')?(ufO===ufD?'1.101':'2.101'):(ufO===ufD?'1.551':'2.551')));
+ return{base,aliqOrigem,icms,icmsST,difal,tipoDifal,ipi,creditos,liquida,cfop,temST};
+}
+function cotacoesValidas(p){return(p.cotacoes||[]).filter(c=>c&&c.fornecedor&&+c.valor>0)}
+function decidirPedido(p){
+ const qtd=+p.qtd||0;
+ const custoUnit=c=>+c.valor+(qtd?(+c.frete||0)/qtd:0); // custo total por unidade, com frete da cotação
+ const cots=cotacoesValidas(p);
+ const ordenadas=[...cots].sort((a,b)=>custoUnit(a)-custoUnit(b));
+ const melhor=ordenadas[0]||null;
+ const media=cots.length?cots.reduce((s,c)=>s+custoUnit(c),0)/cots.length:0;
+ let fornFinal='',valorFinal=0,freteFinal=+p.frete||0,freteDaCotacao=0;
+ if(+p.negociado>0){valorFinal=+p.negociado;fornFinal=p.escolhido||(melhor?melhor.fornecedor:'');
+   const c=cots.find(x=>x.fornecedor===fornFinal);if(c&&+c.frete){freteFinal=+c.frete;freteDaCotacao=+c.frete;}}
+ else if(p.escolhido){const c=cots.find(x=>x.fornecedor===p.escolhido);if(c){fornFinal=c.fornecedor;valorFinal=+c.valor;if(+c.frete){freteFinal=+c.frete;freteDaCotacao=+c.frete;}}}
+ if(!valorFinal&&melhor){fornFinal=melhor.fornecedor;valorFinal=+melhor.valor;if(+melhor.frete){freteFinal=+melhor.frete;freteDaCotacao=+melhor.frete;}}
+ const total=valorFinal?qtd*valorFinal+freteFinal:0;
+ const custoFinalUnit=valorFinal+(qtd?freteDaCotacao/qtd:0); // frete único do pedido é igual p/ todos: não entra no saving
+ const saving=(cots.length>=2&&valorFinal)?(media-custoFinalUnit)*qtd:0;
+ return{nCot:cots.length,melhor,media,fornFinal,valorFinal,total,saving,ordenadas};
+}
+function diasEntre(a,b){if(!a||!b)return null;return Math.round((new Date(b+'T00:00')-new Date(a+'T00:00'))/864e5)}
+function addDias(data,n){if(!data)return'';const d=new Date(data+'T00:00');d.setDate(d.getDate()+(+n||0));return d.toISOString().slice(0,10)}
+function situacaoEntrega(p,hoje){
+ if(p.status==='Cancelado')return'Cancelado';
+ if(p.dataReal)return(p.dataPrevista&&p.dataReal>p.dataPrevista)?'Recebido com atraso':'Recebido';
+ if(p.dataPrevista&&p.dataPrevista<hoje&&['Aprovado','Comprado'].includes(p.status))return'Atrasado';
+ if(p.dataPrevista)return'No prazo';
+ return'Sem previsão';
+}
+function vencimentoPedido(p){const base=p.dataReal||p.dataPrevista||p.dataPedido;return base?addDias(base,+p.prazoPgto||0):''}
+function comprasDoProduto(pedidos,nome){
+ return pedidos.filter(p=>p.produto===nome&&decidirPedido(p).valorFinal>0&&!['Cancelado','Comprar','Em cotação'].includes(p.status))
+  .sort((a,b)=>(a.dataPedido||'').localeCompare(b.dataPedido||''));
+}
+function statsProduto(pedidos,prod,hoje,alertaAlta){
+ const compras=comprasDoProduto(pedidos,prod.descricao);
+ const precos=compras.map(p=>decidirPedido(p).valorFinal);
+ const qtdTotal=compras.reduce((s,p)=>s+(+p.qtd||0),0);
+ const gasto=compras.reduce((s,p)=>s+decidirPedido(p).total,0);
+ const ultima=compras[compras.length-1]||null;
+ const ultimoPreco=precos[precos.length-1]||0;
+ function variacao(meses){
+   if(!ultima||compras.length<2)return null;
+   const alvo=addDias(ultima.dataPedido,-meses*30);
+   let ref=null;for(const p of compras){if(p.dataPedido<=alvo)ref=p;}
+   if(!ref||ref===ultima)ref=compras[0]===ultima?null:compras[0];
+   if(!ref)return null;const rp=decidirPedido(ref).valorFinal;
+   return rp?(ultimoPreco-rp)/rp:null;
+ }
+ const v3=variacao(3),v6=variacao(6),v12=variacao(12);
+ const maiorVar=Math.max(...[v3,v6,v12].filter(v=>v!==null),-Infinity);
+ let periodicidade=null;
+ if(compras.length>=2){let soma=0,n=0;for(let i=1;i<compras.length;i++){const d=diasEntre(compras[i-1].dataPedido,compras[i].dataPedido);if(d>0){soma+=d;n++;}}if(n)periodicidade=Math.round(soma/n);}
+ const proxima=(ultima&&periodicidade)?addDias(ultima.dataPedido,periodicidade):'';
+ const diasPara=proxima?diasEntre(hoje,proxima):null;
+ const emAberto=pedidos.some(p=>p.produto===prod.descricao&&['Comprar','Em cotação'].includes(p.status));
+ let situacao='Sem histórico',recomendacao='Cadastrar primeira compra';
+ if(ultima){
+   if(emAberto){situacao='Em aberto';recomendacao='Já tem pedido em aberto';}
+   else if(diasPara!==null&&diasPara<0){situacao='ATRASADO';recomendacao='Comprar agora';}
+   else if(diasPara!==null&&diasPara<=7){situacao='Comprar em breve';recomendacao='Pedir cotações';}
+   else{situacao='Em dia';recomendacao='Aguardar';}
+ }
+ const tendencia=maiorVar===-Infinity?'—':(maiorVar>=alertaAlta?'▲ Alta':(maiorVar<=-alertaAlta?'▼ Baixa':'→ Estável'));
+ return{compras:compras.length,qtdTotal,gasto,precoMedio:qtdTotal?compras.reduce((s,p)=>s+decidirPedido(p).valorFinal*(+p.qtd||0),0)/qtdTotal:0,
+  menor:precos.length?Math.min(...precos):0,maior:precos.length?Math.max(...precos):0,
+  ultima,ultimoPreco,ultimoFornecedor:ultima?decidirPedido(ultima).fornFinal:'',
+  v3,v6,v12,tendencia,periodicidade,qtdMedia:compras.length?qtdTotal/compras.length:0,
+  proxima,diasPara,situacao,recomendacao,valorEstimado:ultimoPreco*(compras.length?qtdTotal/compras.length:0),historico:compras};
+}
+function statsFornecedor(pedidos,nome,hoje,classeA,classeB){
+ let cot=0,vitorias=0,gasto=0,saving=0,entregas=0,noPrazo=0,atrasoSoma=0,atrasos=0,nPed=0,ultima='';
+ for(const p of pedidos){
+   if(p.status==='Cancelado')continue;
+   const d=decidirPedido(p);
+   if(cotacoesValidas(p).some(c=>c.fornecedor===nome))cot++;
+   if(d.fornFinal===nome&&d.valorFinal>0&&!['Comprar','Em cotação'].includes(p.status)){
+     if(cotacoesValidas(p).some(c=>c.fornecedor===nome))vitorias++;nPed++;gasto+=d.total;saving+=d.saving;
+     if(p.dataPedido>ultima)ultima=p.dataPedido;
+     if(p.dataReal){entregas++;const at=p.dataPrevista?diasEntre(p.dataPrevista,p.dataReal):0;
+       if(at<=0)noPrazo++;else{atrasoSoma+=at;atrasos++;}}
+   }
+ }
+ const pontualidade=entregas?noPrazo/entregas:null;
+ const classe=pontualidade===null?'—':(pontualidade>=classeA?'A':(pontualidade>=classeB?'B':'C'));
+ return{pedidos:nPed,gasto,cotacoes:cot,vitorias,taxaVitoria:cot?vitorias/cot:0,saving,entregas,
+  pontualidade,atrasoMedio:atrasos?atrasoSoma/atrasos:0,classe,ultima};
+}
+function norm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
+function parseNumero(v){
+ if(v===null||v===undefined||v==='')return 0;
+ if(typeof v==='number')return v;
+ let s=String(v).replace(/[R$\s%]/g,'');
+ if(s.includes(',')&&s.includes('.'))s=s.replace(/\./g,'').replace(',','.');
+ else if(s.includes(','))s=s.replace(',','.');
+ const n=parseFloat(s);return isNaN(n)?0:n;
+}
+function parseData(v){
+ if(!v)return'';
+ if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Date.UTC(1899,11,30)+v*864e5);return d.toISOString().slice(0,10);}
+ const s=String(v).trim();
+ let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0].slice(0,10);
+ m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+ const n=parseFloat(s);if(n>20000&&n<80000)return parseData(n);
+ return'';
+}
+function parseCSV(texto){
+ const linhas=texto.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());
+ if(!linhas.length)return[];
+ const delim=(linhas[0].match(/;/g)||[]).length>=(linhas[0].match(/,/g)||[]).length?';':',';
+ return linhas.map(l=>{const out=[];let cur='',q=false;
+   for(let i=0;i<l.length;i++){const ch=l[i];
+     if(q){if(ch==='"'){if(l[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=ch;}
+     else if(ch==='"')q=true;else if(ch===delim){out.push(cur);cur='';}else cur+=ch;}
+   out.push(cur);return out.map(x=>x.trim());});
+}
+/*PURE-END*/
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const brl=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const pct=v=>v===null||v===undefined?'—':(v*100).toFixed(1).replace('.',',')+'%';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fmtData=d=>d?d.split('-').reverse().join('/'):'—';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const STATUS=['Comprar','Em cotação','Aprovado','Comprado','Recebido','Cancelado'];
+let DB;
+function padrao(){return{produtos:[],fornecedores:[],pedidos:[],contratos:[],
+ config:{empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70}}}
+function carregar(){
+ try{DB=JSON.parse(localStorage.getItem('comprasV2'))||padrao()}catch(e){DB=padrao()}
+ DB={...padrao(),...DB};DB.config={...padrao().config,...(DB.config||{})};
+ // migração do protótipo v1
+ try{const v1=JSON.parse(localStorage.getItem('comprasCad')||'[]');
+  if(v1.length&&!DB._migrado){for(const x of v1){
+    if(x.tipo==='Fornecedor')DB.fornecedores.push({id:uid(),empresa:x.nome,razao:'',cnpj:'',contato:'',ramo:'',telefone:'',email:'',cidade:'',uf:'',obs:x.obs||''});
+    else if(x.tipo==='Contrato')DB.contratos.push({id:uid(),numero:x.nome,fornecedor:'',objeto:x.obs||'',valor:+x.valor||0,consumido:0,vencimento:x.data||''});
+    else if(x.tipo==='Pedido')DB.pedidos.push({id:uid(),numero:x.nome,dataPedido:hoje(),codigo:'',produto:x.obs||x.nome,categoria:'',un:'un',obra:'',qtd:1,status:'Comprar',cotacoes:[],escolhido:'',negociado:0,frete:0,prazoPgto:0,prazoEntrega:0,dataPrevista:x.data||'',dataReal:'',nf:'',pago:false});
+  }DB._migrado=true;salvar();}
+ }catch(e){}
+}
+function salvar(){try{localStorage.setItem('comprasV2',JSON.stringify(DB))}catch(e){alert('⚠️ Não consegui salvar: memória do aparelho cheia para o sistema. Faça backup em Dados e apague registros antigos.')}atualizarDatalists()}
+function atualizarDatalists(){
+ $('dlForn').innerHTML=DB.fornecedores.map(f=>`<option value="${esc(f.empresa)}">`).join('');
+ $('dlProd').innerHTML=DB.produtos.map(p=>`<option value="${esc(p.descricao)}">`).join('');
+}
+let tela='inicio',filtroAno=new Date().getFullYear(),filtroObra='Todas',editId=null,fichaProduto='',relPedido='';
+const TELAS=[['inicio','📊 Início'],['agenda','📆 Agenda'],['pedidos','🛒 Pedidos'],['produtos','📦 Produtos'],['precos','📈 Preços'],['fornecedores','🚚 Fornecedores'],['mapa','⚖️ Mapa Cotações'],['tributos','🧮 Tributos'],['contratos','📄 Contratos'],['relatorio','🧾 Relatório'],['mensagens','✉️ Mensagens'],['dados','⚙️ Dados']];
+function ir(t){tela=t;editId=null;render()}
+function render(){
+ $('nav').innerHTML=TELAS.map(([k,n])=>`<button class="${tela===k?'on':''}" onclick="ir('${k}')">${n}</button>`).join('');
+ const fn={inicio:vInicio,agenda:vAgenda,pedidos:vPedidos,produtos:vProdutos,precos:vPrecos,fornecedores:vFornecedores,mapa:vMapa,tributos:vTributos,contratos:vContratos,relatorio:vRelatorio,mensagens:vMensagens,dados:vDados}[tela];
+ $('app').innerHTML=fn();
+ if(tela==='tributos')calcularTributos();
+ if(tela==='pedidos')previewDecisao();
+}
+function obras(){return['Todas',...new Set(DB.pedidos.map(p=>p.obra).filter(Boolean))]}
+function pedidosFiltrados(){return DB.pedidos.filter(p=>(!filtroAno||(p.dataPedido||'').startsWith(String(filtroAno)))&&(filtroObra==='Todas'||p.obra===filtroObra))}
+function badge(txt){const c=/Atrasado|ATRASADO|Vencido/.test(txt)?'red':/breve|Em cotação|Comprar|No prazo|aberto/.test(txt)?'yellow':/Recebido|Em dia|green/.test(txt)?'green':'';
+ return `<span class="badge ${c}">${esc(txt)}</span>`}
+function vInicio(){
+ const h=hoje(),pf=pedidosFiltrados().filter(p=>p.status!=='Cancelado');
+ const comprados=pf.filter(p=>decidirPedido(p).valorFinal>0&&!['Comprar','Em cotação'].includes(p.status));
+ const gasto=comprados.reduce((s,p)=>s+decidirPedido(p).total,0);
+ const saving=comprados.reduce((s,p)=>s+decidirPedido(p).saving,0);
+ const atrasadas=DB.pedidos.filter(p=>situacaoEntrega(p,h)==='Atrasado').length;
+ const aComprar=DB.produtos.map(pr=>statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100))
+   .filter(s=>['ATRASADO','Comprar em breve'].includes(s.situacao)).length;
+ const alta=DB.produtos.map(pr=>statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100)).filter(s=>s.tendencia==='▲ Alta').length;
+ const naoPagos=DB.pedidos.filter(p=>p.status!=='Cancelado'&&decidirPedido(p).valorFinal>0&&!['Comprar','Em cotação'].includes(p.status)&&!p.pago); // saldo é geral, sem filtro
+ const aPagar=naoPagos.reduce((s,p)=>s+decidirPedido(p).total,0);
+ const venc7=naoPagos.filter(p=>{const v=vencimentoPedido(p);return v&&v>=h&&v<=addDias(h,7)}).reduce((s,p)=>s+decidirPedido(p).total,0);
+ const vencido=naoPagos.filter(p=>vencimentoPedido(p)&&vencimentoPedido(p)<h).reduce((s,p)=>s+decidirPedido(p).total,0);
+ const pagoAno=comprados.filter(p=>p.pago).reduce((s,p)=>s+decidirPedido(p).total,0);
+ const nCot=comprados.reduce((s,p)=>s+decidirPedido(p).nCot,0);
+ const fornAtivos=new Set(comprados.map(p=>decidirPedido(p).fornFinal).filter(Boolean)).size;
+ const anos=[...new Set(DB.pedidos.map(p=>(p.dataPedido||'').slice(0,4)).filter(Boolean))].sort().reverse();
+ if(!anos.includes(String(filtroAno)))anos.unshift(String(filtroAno));
+ // gasto mensal
+ const meses=Array(12).fill(0);
+ comprados.forEach(p=>{const m=+((p.dataPedido||'').slice(5,7))-1;if(m>=0)meses[m]+=decidirPedido(p).total});
+ const maxMes=Math.max(...meses,1),nomesMes=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+ const top=(chave)=>{const m={};comprados.forEach(p=>{const k=chave(p);if(k)m[k]=(m[k]||0)+decidirPedido(p).total});
+   return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,5)};
+ const topProd=top(p=>p.produto),topForn=top(p=>decidirPedido(p).fornFinal);
+ const card=(t,v,s,cls='')=>`<div class="card ${cls}"><span>${t}</span><b>${v}</b><span>${s}</span></div>`;
+ return `<section><h2>📊 Painel de controle de compras</h2>
+ <div class="grid"><label>Ano<select onchange="filtroAno=+this.value;render()">${anos.map(a=>`<option ${+a===filtroAno?'selected':''}>${a}</option>`).join('')}</select></label>
+ <label>Obra / centro de custo<select onchange="filtroObra=this.value;render()">${obras().map(o=>`<option ${o===filtroObra?'selected':''}>${esc(o)}</option>`).join('')}</select></label></div>
+ ${DB.pedidos.length?'':'<p class="ok">Sistema novo, sem dados ainda. Comece em <b>Dados → Importar planilha</b> para trazer produtos, fornecedores e pedidos da sua planilha oficial, ou cadastre direto em Pedidos. Em Dados também há um exemplo para testar.</p>'}
+ <h3>Resumo do ano</h3><div class="cards">
+ ${card('GASTO NO ANO',brl(gasto),comprados.length+' item(ns) comprado(s)')}
+ ${card('SAVING NO ANO',brl(saving),'economia sobre a média das cotações')}
+ ${card('SAVING %',pct(gasto+saving?saving/(gasto+saving):0),'sobre gasto + saving')}
+ ${card('ITENS COMPRADOS',comprados.length,'linhas em processo/finalizadas')}</div>
+ <h3>Precisa de atenção</h3><div class="cards">
+ ${card('PEDIDOS EM ANDAMENTO',DB.pedidos.filter(p=>['Comprar','Em cotação'].includes(p.status)).length,'a comprar / em cotação')}
+ ${card('ENTREGAS ATRASADAS',atrasadas,'prazo vencido e não recebido',atrasadas?'alert':'')}
+ ${card('PRODUTOS A COMPRAR',aComprar,'atrasados ou vencendo em breve',aComprar?'warnc':'')}
+ ${card('PREÇOS EM ALTA',alta,'variação ≥ '+DB.config.alertaAlta+'%',alta?'warnc':'')}</div>
+ <h3>Pagamentos a fornecedores</h3><div class="cards">
+ ${card('A PAGAR (SALDO)',brl(aPagar),'não pagos, com frete')}
+ ${card('VENCENDO EM 7 DIAS',brl(venc7),'vencimento = entrega + prazo',venc7?'warnc':'')}
+ ${card('VENCIDO',brl(vencido),'passou do vencimento e não pagou',vencido?'alert':'')}
+ ${card('PAGO NO ANO',brl(pagoAno),'ano/obra selecionados · saldo a pagar é geral')}</div>
+ <h3>Cotações e negociação</h3><div class="cards">
+ ${card('COTAÇÕES RECEBIDAS',nCot,'nos itens comprados')}
+ ${card('MÉDIA / ITEM',comprados.length?(nCot/comprados.length).toFixed(1).replace('.',','):'0','cotações por item')}
+ ${card('ITENS COM 3+ COTAÇÕES',comprados.filter(p=>decidirPedido(p).nCot>=3).length,'boa concorrência')}
+ ${card('FORNECEDORES ATIVOS',fornAtivos,'com compra no período')}</div>
+ <h3>Gasto mês a mês (${filtroAno})</h3>
+ ${meses.map((v,i)=>`<div class="bar-row"><span>${nomesMes[i]}</span><div class="bar-bg"><div class="bar" style="width:${Math.round(v/maxMes*100)}%"></div></div><span>${brl(v)}</span></div>`).join('')}
+ <div class="grid"><div><h3>Top produtos (gasto)</h3>${topProd.length?`<table>${topProd.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join('')}</table>`:'<small>Sem compras no período.</small>'}</div>
+ <div><h3>Top fornecedores (gasto)</h3>${topForn.length?`<table>${topForn.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join('')}</table>`:'<small>Sem compras no período.</small>'}</div></div>
+ </section>`;
+}
+function vAgenda(){
+ const h=hoje(),ant=+DB.config.antecedencia||7;
+ const itens=[];
+ for(const pr of DB.produtos){const s=statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100);
+   if(s.proxima&&s.situacao!=='Em aberto')itens.push({data:s.proxima,titulo:pr.descricao,tipo:'Produto',detalhe:`${s.situacao} · qtd média ${s.qtdMedia?s.qtdMedia.toFixed(0):'—'} ${esc(pr.unidade||'')} · estimado ${brl(s.valorEstimado)} · último: ${esc(s.ultimoFornecedor||'—')}`,dias:s.diasPara});}
+ for(const p of DB.pedidos){
+   if(['Comprar','Em cotação'].includes(p.status))itens.push({data:p.dataPrevista||p.dataPedido,titulo:`Pedido ${p.numero||''} — ${p.produto}`,tipo:p.status,detalhe:`${p.qtd} ${esc(p.un||'')} · ${decidirPedido(p).nCot} cotação(ões)`,dias:p.dataPrevista?diasEntre(h,p.dataPrevista):null});
+   else if(situacaoEntrega(p,h)==='Atrasado')itens.push({data:p.dataPrevista,titulo:`Entrega atrasada — ${p.produto}`,tipo:'Atrasado',detalhe:`fornecedor ${esc(decidirPedido(p).fornFinal)} · previsto ${fmtData(p.dataPrevista)}`,dias:diasEntre(h,p.dataPrevista)});
+   if(!p.pago&&decidirPedido(p).total>0&&!['Comprar','Em cotação','Cancelado'].includes(p.status)){
+     const v=vencimentoPedido(p);if(v)itens.push({data:v,titulo:`Pagar ${esc(decidirPedido(p).fornFinal)} — ${brl(decidirPedido(p).total)}`,tipo:'Pagamento',detalhe:`pedido ${esc(p.numero||'')} · ${p.produto}`,dias:diasEntre(h,v)});}
+ }
+ for(const c of DB.contratos){if(c.vencimento)itens.push({data:c.vencimento,titulo:`Contrato ${c.numero} vence`,tipo:'Contrato',detalhe:`${esc(c.fornecedor||'')} · saldo ${brl((+c.valor||0)-(+c.consumido||0))}`,dias:diasEntre(h,c.vencimento)});}
+ itens.sort((a,b)=>(a.data||'9999').localeCompare(b.data||'9999'));
+ const urg=d=>d===null?'':d<0?`<span class="badge red">atrasado ${-d}d</span>`:d===0?'<span class="badge red">hoje</span>':d<=ant?`<span class="badge yellow">em ${d}d</span>`:`<span class="badge">em ${d}d</span>`;
+ return `<section><h2>📆 Agenda de compras</h2><p><small>Ordenado por urgência. Alerta de compra com ${ant} dias de antecedência (ajuste em Dados). Próxima compra do produto é estimada pela periodicidade das compras anteriores.</small></p>
+ ${itens.length?`<div class="scroll"><table><tr><th>Data</th><th>Urgência</th><th>O quê</th><th>Tipo</th><th>Detalhe</th></tr>
+ ${itens.map(i=>`<tr><td>${fmtData(i.data)}</td><td>${urg(i.dias)}</td><td><b>${esc(i.titulo)}</b></td><td>${badge(i.tipo)}</td><td>${i.detalhe}</td></tr>`).join('')}</table></div>`:'<p>Nada na agenda. Cadastre pedidos e produtos para o sistema montar os alertas sozinho.</p>'}
+ </section>`;
+}
+function campo(id,label,val='',tipo='text',extra=''){return `<label>${label}<input id="${id}" type="${tipo}" value="${esc(val)}" ${extra}></label>`}
+function vPedidos(){
+ const p=DB.pedidos.find(x=>x.id===editId)||{numero:'',dataPedido:hoje(),codigo:'',produto:'',categoria:'',un:'un',obra:'',qtd:1,status:'Comprar',cotacoes:[],escolhido:'',negociado:'',frete:0,prazoPgto:30,prazoEntrega:'',dataPrevista:'',dataReal:'',nf:'',pago:false};
+ const cots=[0,1,2,3,4].map(i=>(p.cotacoes||[])[i]||{fornecedor:'',valor:''});
+ const lista=[...DB.pedidos].sort((a,b)=>(b.dataPedido||'').localeCompare(a.dataPedido||''));
+ return `<section><h2>🛒 Pedidos e cotações</h2>
+ <p><small>Lance o pedido e as cotações recebidas (até 5, com frete de cada uma se houver). O sistema decide sozinho pelo <b>custo total</b>: sugere o menor (preço + frete), calcula total, saving sobre a média, situação da entrega e vencimento. Se negociar um preço melhor, preencha "Valor negociado".</small></p>
+ <details ${editId?'open':''}><summary>${editId?'✏️ Editando pedido':'➕ Novo pedido'}</summary>
+ <div class="grid">
+ ${campo('p_numero','Nº do pedido',p.numero)}${campo('p_data','Data do pedido',p.dataPedido,'date')}
+ ${campo('p_codigo','Código',p.codigo)}
+ <label>Produto<input id="p_produto" list="dlProd" value="${esc(p.produto)}"></label>
+ ${campo('p_categoria','Categoria',p.categoria)}${campo('p_un','Unidade',p.un)}
+ ${campo('p_obra','Obra / centro de custo',p.obra)}${campo('p_qtd','Quantidade',p.qtd,'number','step="any" min="0" oninput="previewDecisao()"')}
+ <label>Status<select id="p_status">${STATUS.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></label>
+ </div>
+ <h3>Cotações recebidas</h3><div class="grid">
+ ${cots.map((c,i)=>`<label>Fornecedor ${i+1}<input id="p_f${i}" list="dlForn" value="${esc(c.fornecedor)}" oninput="previewDecisao()"></label>
+ <label>Valor unit. ${i+1} R$<input id="p_v${i}" type="number" step="0.01" value="${esc(c.valor)}" oninput="previewDecisao()"></label>
+ <label>Frete ${i+1} R$ (se houver)<input id="p_fr${i}" type="number" step="0.01" value="${esc(c.frete||'')}" oninput="previewDecisao()"></label>`).join('')}
+ </div><div id="previewDecisao" style="margin:10px 0"></div>
+ <div class="grid">
+ <label>Fornecedor escolhido (vazio = o sugerido)<input id="p_escolhido" list="dlForn" value="${esc(p.escolhido)}" oninput="previewDecisao()"></label>
+ ${campo('p_negociado','Valor negociado unit. R$ (opcional)',p.negociado,'number','step="0.01" oninput="previewDecisao()"')}
+ ${campo('p_frete','Frete R$',p.frete,'number','step="0.01" oninput="previewDecisao()"')}
+ ${campo('p_prazoPgto','Prazo de pagamento (dias)',p.prazoPgto,'number')}
+ ${campo('p_prazoEntrega','Prazo de entrega (dias)',p.prazoEntrega,'number')}
+ ${campo('p_prevista','Entrega prevista',p.dataPrevista,'date')}
+ ${campo('p_real','Entrega real',p.dataReal,'date')}
+ ${campo('p_nf','Nota fiscal',p.nf)}
+ <label>Pago?<select id="p_pago"><option value="0" ${!p.pago?'selected':''}>Não</option><option value="1" ${p.pago?'selected':''}>Sim</option></select></label>
+ </div>
+ <p><button onclick="salvarPedido()">Salvar pedido</button> ${editId?'<button class="sec" onclick="editId=null;render()">Cancelar edição</button>':''}</p>
+ </details>
+ ${lista.length?`<div class="scroll"><table><tr><th>Pedido</th><th>Produto</th><th>Qtd</th><th>Status</th><th>Cotações</th><th>Sugerido</th><th>Fornecedor final</th><th>Valor final</th><th>Total</th><th>Saving</th><th>Entrega</th><th>Vencimento</th><th>Pago</th><th></th></tr>
+ ${lista.map(x=>{const d=decidirPedido(x),sit=situacaoEntrega(x,hoje());
+  return `<tr><td>${esc(x.numero||'—')}<br><small>${fmtData(x.dataPedido)}</small></td><td><b>${esc(x.produto)}</b><br><small>${esc(x.obra||'')}</small></td>
+  <td>${x.qtd} ${esc(x.un||'')}</td><td>${badge(x.status)}</td><td>${d.nCot}</td>
+  <td>${d.melhor?esc(d.melhor.fornecedor)+'<br>'+brl(d.melhor.valor):'—'}</td><td>${esc(d.fornFinal||'—')}</td>
+  <td>${d.valorFinal?brl(d.valorFinal):'—'}</td><td><b>${d.total?brl(d.total):'—'}</b></td><td>${d.saving?brl(d.saving):'—'}</td>
+  <td>${badge(sit)}<br><small>${fmtData(x.dataPrevista)}</small></td><td>${fmtData(vencimentoPedido(x))}</td><td>${x.pago?'✅':'—'}</td>
+  <td><button class="small sec" onclick="editId='${x.id}';render();window.scrollTo(0,0)">Editar</button>
+  <button class="small danger" onclick="excluir('pedidos','${x.id}')">Excluir</button></td></tr>`}).join('')}
+ </table></div>`:'<p>Nenhum pedido ainda.</p>'}
+ </section>`;
+}
+function lerPedidoForm(){
+ const cotacoes=[0,1,2,3,4].map(i=>({fornecedor:$('p_f'+i).value.trim(),valor:+$('p_v'+i).value||0,frete:+($('p_fr'+i)?$('p_fr'+i).value:0)||0})).filter(c=>c.fornecedor&&c.valor>0);
+ const prazoEntrega=+$('p_prazoEntrega').value||0;
+ let prevista=$('p_prevista').value;
+ if(!prevista&&prazoEntrega&&$('p_data').value)prevista=addDias($('p_data').value,prazoEntrega);
+ return{numero:$('p_numero').value.trim(),dataPedido:$('p_data').value||hoje(),codigo:$('p_codigo').value.trim(),
+ produto:$('p_produto').value.trim(),categoria:$('p_categoria').value.trim(),un:$('p_un').value.trim()||'un',
+ obra:$('p_obra').value.trim(),qtd:+$('p_qtd').value||0,status:$('p_status').value,cotacoes,
+ escolhido:$('p_escolhido').value.trim(),negociado:+$('p_negociado').value||0,frete:+$('p_frete').value||0,
+ prazoPgto:+$('p_prazoPgto').value||0,prazoEntrega,dataPrevista:prevista,dataReal:$('p_real').value,
+ nf:$('p_nf').value.trim(),pago:$('p_pago').value==='1'};
+}
+function previewDecisao(){
+ const el=$('previewDecisao');if(!el)return;
+ const d=decidirPedido(lerPedidoForm());
+ el.innerHTML=d.nCot?`<p class="ok">⚖️ Decisão automática: <b>${esc(d.fornFinal)}</b> a ${brl(d.valorFinal)} · total <b>${brl(d.total)}</b> · saving vs. média ${brl(d.saving)} (${d.nCot} cotação(ões), média ${brl(d.media)})</p>`
+ :'<p class="warn">Lance as cotações para o sistema sugerir o melhor fornecedor.</p>';
+}
+function salvarPedido(){
+ const dados=lerPedidoForm();
+ if(!dados.produto){alert('Informe o produto.');return}
+ if(editId){Object.assign(DB.pedidos.find(x=>x.id===editId),dados)}
+ else DB.pedidos.push({id:uid(),...dados});
+ // cadastra produto/fornecedor novos automaticamente
+ if(dados.produto&&!DB.produtos.some(p=>norm(p.descricao)===norm(dados.produto)))
+   DB.produtos.push({id:uid(),codigo:dados.codigo,descricao:dados.produto,categoria:dados.categoria,unidade:dados.un});
+ for(const c of dados.cotacoes)if(!DB.fornecedores.some(f=>norm(f.empresa)===norm(c.fornecedor)))
+   DB.fornecedores.push({id:uid(),empresa:c.fornecedor,razao:'',cnpj:'',contato:'',ramo:'',telefone:'',email:'',cidade:'',uf:'',obs:''});
+ editId=null;salvar();render();
+}
+function excluir(col,id){if(confirm('Excluir este registro?')){DB[col]=DB[col].filter(x=>x.id!==id);if(editId===id)editId=null;salvar();render()}}
+function vProdutos(){
+ const pr=DB.produtos.find(x=>x.id===editId)||{codigo:'',descricao:'',categoria:'',unidade:'un'};
+ const h=hoje();
+ const linhas=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100)}))
+   .sort((a,b)=>b.s.gasto-a.s.gasto);
+ let ficha='';
+ if(fichaProduto){const p=DB.produtos.find(x=>x.descricao===fichaProduto);
+  if(p){const s=statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100);
+   ficha=`<h3>🗂️ Ficha: ${esc(p.descricao)}</h3>
+   <div class="cards"><div class="card"><span>COMPRAS</span><b>${s.compras}</b><span>${s.qtdTotal} ${esc(p.unidade||'')} no total</span></div>
+   <div class="card"><span>GASTO TOTAL</span><b>${brl(s.gasto)}</b><span>médio ${brl(s.precoMedio)}</span></div>
+   <div class="card"><span>ÚLTIMO PREÇO</span><b>${brl(s.ultimoPreco)}</b><span>${esc(s.ultimoFornecedor||'—')} · ${s.ultima?fmtData(s.ultima.dataPedido):'—'}</span></div>
+   <div class="card"><span>PRÓXIMA COMPRA</span><b>${fmtData(s.proxima)}</b><span>${s.situacao} · ${s.recomendacao}</span></div></div>
+   ${s.historico.length?`<div class="scroll"><table><tr><th>Data</th><th>Pedido</th><th>Fornecedor</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr>
+   ${s.historico.map(x=>{const d=decidirPedido(x);return `<tr><td>${fmtData(x.dataPedido)}</td><td>${esc(x.numero||'—')}</td><td>${esc(d.fornFinal)}</td><td>${x.qtd}</td><td>${brl(d.valorFinal)}</td><td>${brl(d.total)}</td></tr>`}).join('')}</table></div>`:'<p>Sem compras registradas.</p>'}`;}}
+ return `<section><h2>📦 Produtos</h2><p><small>Histórico, variação de preço, periodicidade e próxima compra são calculados sozinhos a partir dos pedidos.</small></p>
+ <details ${editId?'open':''}><summary>${editId?'✏️ Editando produto':'➕ Novo produto'}</summary><div class="grid">
+ ${campo('pr_codigo','Código',pr.codigo)}${campo('pr_desc','Descrição',pr.descricao)}
+ ${campo('pr_cat','Categoria',pr.categoria)}${campo('pr_un','Unidade',pr.unidade)}</div>
+ <p><button onclick="salvarProduto()">Salvar produto</button></p></details>
+ ${ficha}
+ ${linhas.length?`<div class="scroll"><table><tr><th>Código</th><th>Produto</th><th>Compras</th><th>Gasto</th><th>Preço médio</th><th>Menor–Maior</th><th>Último preço</th><th>Var. 3m</th><th>Var. 6m</th><th>Var. 12m</th><th>Tendência</th><th>Próxima compra</th><th>Situação</th><th></th></tr>
+ ${linhas.map(({p,s})=>`<tr><td>${esc(p.codigo||'—')}</td><td><b>${esc(p.descricao)}</b><br><small>${esc(p.categoria||'')}</small></td>
+ <td>${s.compras}</td><td>${brl(s.gasto)}</td><td>${s.precoMedio?brl(s.precoMedio):'—'}</td>
+ <td>${s.menor?brl(s.menor)+' – '+brl(s.maior):'—'}</td><td>${s.ultimoPreco?brl(s.ultimoPreco):'—'}</td>
+ <td>${pct(s.v3)}</td><td>${pct(s.v6)}</td><td>${pct(s.v12)}</td><td>${s.tendencia}</td>
+ <td>${fmtData(s.proxima)}</td><td>${badge(s.situacao)}</td>
+ <td><button class="small sec" onclick="fichaProduto=DB.produtos.find(x=>x.id==='${p.id}').descricao;render()">Ficha</button>
+ <button class="small sec" onclick="editId='${p.id}';render()">Editar</button>
+ <button class="small danger" onclick="excluir('produtos','${p.id}')">Excluir</button></td></tr>`).join('')}
+ </table></div>`:'<p>Nenhum produto ainda.</p>'}
+ </section>`;
+}
+function salvarProduto(){
+ const dados={codigo:$('pr_codigo').value.trim(),descricao:$('pr_desc').value.trim(),categoria:$('pr_cat').value.trim(),unidade:$('pr_un').value.trim()||'un'};
+ if(!dados.descricao){alert('Informe a descrição.');return}
+ if(editId){const antigo=DB.produtos.find(x=>x.id===editId);
+   if(antigo.descricao!==dados.descricao)DB.pedidos.forEach(p=>{if(p.produto===antigo.descricao)p.produto=dados.descricao});
+   Object.assign(antigo,dados);}
+ else{if(DB.produtos.some(p=>norm(p.descricao)===norm(dados.descricao))){alert('Já existe produto com esse nome.');return}
+   DB.produtos.push({id:uid(),...dados});}
+ editId=null;salvar();render();
+}
+function vPrecos(){
+ const comHistorico=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,hoje(),DB.config.alertaAlta/100)})).filter(x=>x.s.historico.length);
+ if(!comHistorico.some(x=>x.p.descricao===fichaProduto))fichaProduto=comHistorico.length?comHistorico[0].p.descricao:'';
+ const atual=comHistorico.find(x=>x.p.descricao===fichaProduto);
+ let corpo='<p>Sem histórico de preços ainda — ele nasce dos pedidos comprados.</p>';
+ if(atual){
+   const meses={};
+   for(const x of atual.s.historico){const m=(x.dataPedido||'').slice(0,7);if(m)(meses[m]=meses[m]||[]).push(decidirPedido(x).valorFinal)}
+   const linhas=Object.entries(meses).sort().map(([m,vs])=>({m,media:vs.reduce((a,b)=>a+b,0)/vs.length,n:vs.length}));
+   const max=Math.max(...linhas.map(l=>l.media),1);
+   corpo=`<h3>Evolução mensal — ${esc(atual.p.descricao)}</h3>
+   ${linhas.map((l,i)=>{const ant=linhas[i-1];const varr=ant?(l.media-ant.media)/ant.media:null;
+     return `<div class="bar-row"><span>${l.m.split('-').reverse().join('/')}</span><div class="bar-bg"><div class="bar" style="width:${Math.round(l.media/max*100)}%"></div></div><span>${brl(l.media)} ${varr!==null?'('+pct(varr)+')':''}</span></div>`}).join('')}
+   <p><small>Preço médio do mês · ${atual.s.historico.length} compra(s) · tendência ${atual.s.tendencia} · menor ${brl(atual.s.menor)} · maior ${brl(atual.s.maior)}</small></p>`;
+ }
+ return `<section><h2>📈 Preços</h2>
+ <label>Produto<select onchange="fichaProduto=this.value;render()">${comHistorico.map(x=>`<option ${x.p.descricao===fichaProduto?'selected':''}>${esc(x.p.descricao)}</option>`).join('')}</select></label>
+ ${corpo}</section>`;
+}
+function vFornecedores(){
+ const f=DB.fornecedores.find(x=>x.id===editId)||{empresa:'',razao:'',cnpj:'',contato:'',ramo:'',telefone:'',email:'',cidade:'',uf:'',obs:''};
+ const h=hoje();
+ const linhas=DB.fornecedores.map(x=>({f:x,s:statsFornecedor(DB.pedidos,x.empresa,h,DB.config.classeA/100,DB.config.classeB/100)}))
+   .sort((a,b)=>b.s.gasto-a.s.gasto);
+ const gastoTotal=linhas.reduce((s,x)=>s+x.s.gasto,0);
+ return `<section><h2>🚚 Fornecedores</h2><p><small>Desempenho calculado dos pedidos: gasto, vitórias nas cotações, saving gerado, pontualidade e classe (A ≥ ${DB.config.classeA}% no prazo, B ≥ ${DB.config.classeB}%, senão C).</small></p>
+ <details ${editId?'open':''}><summary>${editId?'✏️ Editando fornecedor':'➕ Novo fornecedor'}</summary><div class="grid">
+ ${campo('f_empresa','Empresa (nome usado nas cotações)',f.empresa)}${campo('f_razao','Razão social',f.razao)}
+ ${campo('f_cnpj','CNPJ',f.cnpj)}${campo('f_contato','Contato',f.contato)}${campo('f_ramo','Ramo',f.ramo)}
+ ${campo('f_tel','Telefone / WhatsApp',f.telefone)}${campo('f_email','E-mail',f.email)}
+ ${campo('f_cidade','Cidade',f.cidade)}${campo('f_uf','UF',f.uf)}${campo('f_obs','Observação',f.obs)}</div>
+ <p><button onclick="salvarFornecedor()">Salvar fornecedor</button></p></details>
+ ${linhas.length?`<div class="scroll"><table><tr><th>Empresa</th><th>Contato</th><th>Pedidos</th><th>Gasto</th><th>% gasto</th><th>Cotações</th><th>Vitórias</th><th>Taxa</th><th>Saving</th><th>Pontualidade</th><th>Atraso médio</th><th>Classe</th><th>Última compra</th><th></th></tr>
+ ${linhas.map(({f:x,s})=>`<tr><td><b>${esc(x.empresa)}</b><br><small>${esc(x.cidade||'')}${x.uf?'/'+esc(x.uf):''} ${esc(x.ramo||'')}</small></td>
+ <td>${esc(x.contato||'')}<br><small>${esc(x.telefone||'')} ${esc(x.email||'')}</small></td>
+ <td>${s.pedidos}</td><td>${brl(s.gasto)}</td><td>${pct(gastoTotal?s.gasto/gastoTotal:0)}</td>
+ <td>${s.cotacoes}</td><td>${s.vitorias}</td><td>${pct(s.taxaVitoria)}</td><td>${brl(s.saving)}</td>
+ <td>${s.pontualidade===null?'—':pct(s.pontualidade)}</td><td>${s.atrasoMedio?s.atrasoMedio.toFixed(1).replace('.',',')+' d':'—'}</td>
+ <td><b>${s.classe}</b></td><td>${fmtData(s.ultima)}</td>
+ <td><button class="small sec" onclick="editId='${x.id}';render()">Editar</button>
+ <button class="small danger" onclick="excluir('fornecedores','${x.id}')">Excluir</button></td></tr>`).join('')}
+ </table></div>`:'<p>Nenhum fornecedor ainda.</p>'}
+ </section>`;
+}
+function salvarFornecedor(){
+ const dados={empresa:$('f_empresa').value.trim(),razao:$('f_razao').value.trim(),cnpj:$('f_cnpj').value.trim(),
+ contato:$('f_contato').value.trim(),ramo:$('f_ramo').value.trim(),telefone:$('f_tel').value.trim(),
+ email:$('f_email').value.trim(),cidade:$('f_cidade').value.trim(),uf:$('f_uf').value.trim().toUpperCase(),obs:$('f_obs').value.trim()};
+ if(!dados.empresa){alert('Informe a empresa.');return}
+ if(editId){const antigo=DB.fornecedores.find(x=>x.id===editId);
+   if(antigo.empresa!==dados.empresa)DB.pedidos.forEach(p=>{(p.cotacoes||[]).forEach(c=>{if(c.fornecedor===antigo.empresa)c.fornecedor=dados.empresa});
+     if(p.escolhido===antigo.empresa)p.escolhido=dados.empresa});
+   Object.assign(antigo,dados);}
+ else{if(DB.fornecedores.some(f=>norm(f.empresa)===norm(dados.empresa))){alert('Já existe fornecedor com esse nome.');return}
+   DB.fornecedores.push({id:uid(),...dados});}
+ editId=null;salvar();render();
+}
+let mapaPedidoId='';
+function vMapa(){
+ const comCot=DB.pedidos.filter(p=>decidirPedido(p).nCot>0);
+ if(!comCot.some(x=>x.id===mapaPedidoId))mapaPedidoId=comCot.length?comCot[comCot.length-1].id:'';
+ const p=DB.pedidos.find(x=>x.id===mapaPedidoId);
+ let corpo='<p>Nenhum pedido com cotações ainda. Lance cotações em Pedidos.</p>';
+ if(p){const d=decidirPedido(p);
+  corpo=`<h3>${esc(p.produto)} — ${p.qtd} ${esc(p.un||'')} ${p.obra?'· '+esc(p.obra):''}</h3>
+  <div class="scroll"><table><tr><th>Posição</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total (qtd+frete)</th><th>Diferença p/ melhor</th><th>Desempenho</th></tr>
+  ${d.ordenadas.map((c,i)=>{const s=statsFornecedor(DB.pedidos,c.fornecedor,hoje(),DB.config.classeA/100,DB.config.classeB/100);
+   return `<tr class="${i===0?'best':''}"><td>${i+1}º${i===0?' ★':''}</td><td>${esc(c.fornecedor)}</td><td>${brl(c.valor)}</td>
+   <td>${brl(c.frete||0)}</td><td>${brl(c.valor*p.qtd+(+c.frete||0))}</td><td>${i===0?'—':brl((c.valor*p.qtd+(+c.frete||0))-(d.melhor.valor*p.qtd+(+d.melhor.frete||0)))}</td>
+   <td>classe ${s.classe} · pontualidade ${s.pontualidade===null?'—':pct(s.pontualidade)}</td></tr>`}).join('')}
+  </table></div>
+  <p>Média das cotações: <b>${brl(d.media)}</b> · Saving do melhor vs. média: <b>${brl(d.saving)}</b> · Frete: ${brl(p.frete)} · Total final: <b>${brl(d.total)}</b></p>
+  <p><small>Para comparar custo total com tributos de estados diferentes, use a calculadora de Tributos e some a carga líquida de cada fornecedor.</small></p>`;}
+ return `<section><h2>⚖️ Mapa de cotações</h2>
+ <label>Pedido<select onchange="mapaPedidoId=this.value;render()">${comCot.map(x=>`<option value="${x.id}" ${x.id===mapaPedidoId?'selected':''}>${esc(x.numero||'s/nº')} — ${esc(x.produto)} (${fmtData(x.dataPedido)})</option>`).join('')}</select></label>
+ ${corpo}</section>`;
+}
+function vTributos(){
+ const v=(id,l,val,extra='')=>campo(id,l,val,'number','step="any" '+extra);
+ return `<section><h2>🧮 Calculadora de tributos na compra</h2>
+ <p><small>Mesma lógica da sua Calculadora Completa: base = produto + frete + seguro + despesas; ICMS por dentro opcional; ST = base×(1+MVA)×alíq. interna − ICMS próprio; DIFAL/antecipação conforme operação e regime; créditos só no Lucro Real.</small></p>
+ <div class="grid">
+ ${campo('t_ufO','UF origem (fornecedor)','SP','text','maxlength="2"')}
+ ${campo('t_ufD','UF destino (você)','BA','text','maxlength="2"')}
+ <label>Regime comprador<select id="t_regime"><option>Lucro Real</option><option>Lucro Presumido</option><option>Simples Nacional</option></select></label>
+ <label>Tipo de operação<select id="t_tipo"><option>Compra para Revenda</option><option>Compra para Uso/Consumo</option><option>Compra de Ativo</option><option>Compra de Matéria-Prima</option></select></label>
+ ${v('t_valor','Valor produto R$',15000)}${v('t_frete','Frete R$',0)}${v('t_seguro','Seguro R$',0)}${v('t_desp','Outras despesas R$',0)}
+ ${v('t_aliqInt','Alíq. interna destino %',20.5)}${v('t_fcp','FCP %',2)}${v('t_ipi','IPI %',5)}
+ <label>Tem ST?<select id="t_st"><option>Sim</option><option>Não</option></select></label>
+ ${v('t_mva','MVA %',40)}${v('t_pis','PIS %',1.65)}${v('t_cofins','COFINS %',7.6)}
+ <label>ICMS por dentro?<select id="t_porDentro"><option>Sim</option><option>Não</option></select></label>
+ </div><p><button onclick="calcularTributos()">Calcular</button></p><div id="resCalc"></div></section>`;
+}
+function calcularTributos(){
+ const r=calcTributos({ufO:$('t_ufO').value,ufD:$('t_ufD').value,regime:$('t_regime').value,tipo:$('t_tipo').value,
+ valor:$('t_valor').value,frete:$('t_frete').value,seguro:$('t_seguro').value,desp:$('t_desp').value,
+ aliqInt:$('t_aliqInt').value,fcp:$('t_fcp').value,ipi:$('t_ipi').value,st:$('t_st').value,mva:$('t_mva').value,
+ pis:$('t_pis').value,cofins:$('t_cofins').value,porDentro:$('t_porDentro').value});
+ $('resCalc').innerHTML=`<table><tr><th>Item</th><th>Valor</th></tr>
+ <tr><td>Base da operação</td><td>${brl(r.base)}</td></tr>
+ <tr><td>ICMS (${(r.aliqOrigem*100).toFixed(2).replace('.',',')}%)</td><td>${brl(r.icms)}</td></tr>
+ <tr><td>ICMS-ST</td><td>${brl(r.icmsST)}</td></tr>
+ <tr><td>DIFAL (${r.tipoDifal})</td><td>${brl(r.difal)}</td></tr>
+ <tr><td>IPI</td><td>${brl(r.ipi)}</td></tr>
+ <tr><td>Créditos (ICMS+PIS+COFINS)</td><td>${brl(r.creditos)}</td></tr>
+ <tr><td><b>Carga líquida</b></td><td class="big">${brl(r.liquida)} (${r.base?pct(r.liquida/r.base):'—'})</td></tr>
+ <tr><td>Custo total estimado (base + carga líquida)</td><td><b>${brl(r.base+r.liquida)}</b></td></tr>
+ <tr><td>CFOP sugerido</td><td>${r.cfop}</td></tr></table>
+ ${r.temST?'<p class="warn">Verificar ST por NCM/UF e convênio antes de fechar.</p>':''}`;
+}
+function vContratos(){
+ const c=DB.contratos.find(x=>x.id===editId)||{numero:'',fornecedor:'',objeto:'',valor:'',consumido:0,vencimento:''};
+ return `<section><h2>📄 Contratos e saldos</h2>
+ <details ${editId?'open':''}><summary>${editId?'✏️ Editando contrato':'➕ Novo contrato'}</summary><div class="grid">
+ ${campo('c_numero','Número',c.numero)}
+ <label>Fornecedor<input id="c_forn" list="dlForn" value="${esc(c.fornecedor)}"></label>
+ ${campo('c_objeto','Objeto',c.objeto)}
+ ${campo('c_valor','Valor total R$',c.valor,'number','step="0.01"')}
+ ${campo('c_consumido','Já consumido R$',c.consumido,'number','step="0.01"')}
+ ${campo('c_venc','Vencimento',c.vencimento,'date')}</div>
+ <p><button onclick="salvarContrato()">Salvar contrato</button></p></details>
+ ${DB.contratos.length?`<div class="scroll"><table><tr><th>Número</th><th>Fornecedor</th><th>Objeto</th><th>Valor</th><th>Consumido</th><th>Saldo</th><th>% usado</th><th>Vencimento</th><th></th></tr>
+ ${DB.contratos.map(x=>{const saldo=(+x.valor||0)-(+x.consumido||0);const usado=x.valor?(+x.consumido||0)/x.valor:0;
+  return `<tr><td>${esc(x.numero)}</td><td>${esc(x.fornecedor)}</td><td>${esc(x.objeto)}</td><td>${brl(x.valor)}</td>
+  <td>${brl(x.consumido)}</td><td><b>${brl(saldo)}</b></td><td>${pct(usado)}${usado>=0.9?' ⚠️':''}</td>
+  <td>${fmtData(x.vencimento)}${x.vencimento&&x.vencimento<hoje()?' <span class="badge red">vencido</span>':''}</td>
+  <td><button class="small sec" onclick="editId='${x.id}';render()">Editar</button>
+  <button class="small danger" onclick="excluir('contratos','${x.id}')">Excluir</button></td></tr>`}).join('')}
+ </table></div>`:'<p>Nenhum contrato ainda.</p>'}
+ </section>`;
+}
+function salvarContrato(){
+ const dados={numero:$('c_numero').value.trim(),fornecedor:$('c_forn').value.trim(),objeto:$('c_objeto').value.trim(),
+ valor:+$('c_valor').value||0,consumido:+$('c_consumido').value||0,vencimento:$('c_venc').value};
+ if(editId)Object.assign(DB.contratos.find(x=>x.id===editId),dados);else DB.contratos.push({id:uid(),...dados});
+ editId=null;salvar();render();
+}
+function vRelatorio(){
+ const numeros=[...new Set(DB.pedidos.map(p=>p.numero).filter(Boolean))];
+ if(!relPedido&&numeros.length)relPedido=numeros[numeros.length-1];
+ const itens=DB.pedidos.filter(p=>p.numero===relPedido&&p.status!=='Cancelado');
+ const total=itens.reduce((s,p)=>s+decidirPedido(p).total,0);
+ const cfg=DB.config;
+ const corpo=itens.length?`<div style="border:1px solid #999;padding:18px;border-radius:8px">
+  <h3 style="margin-top:0">${esc(cfg.empresa||'Empresa')} ${cfg.cnpj?'· CNPJ '+esc(cfg.cnpj):''}</h3>
+  <p><small>${esc(cfg.endereco||'')} ${cfg.comprador?'· Comprador: '+esc(cfg.comprador):''} ${cfg.contato?'· '+esc(cfg.contato):''}</small></p>
+  <h3>Relatório do pedido ${esc(relPedido)}</h3>
+  <div class="scroll"><table><tr><th>Item</th><th>Produto</th><th>Qtd</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total</th><th>Entrega prevista</th><th>NF</th></tr>
+  ${itens.map((p,i)=>{const d=decidirPedido(p);return `<tr><td>${i+1}</td><td>${esc(p.produto)}</td><td>${p.qtd} ${esc(p.un||'')}</td>
+  <td>${esc(d.fornFinal)}</td><td>${brl(d.valorFinal)}</td><td>${brl(p.frete)}</td><td><b>${brl(d.total)}</b></td>
+  <td>${fmtData(p.dataPrevista)}</td><td>${esc(p.nf||'—')}</td></tr>`}).join('')}
+  <tr><td colspan="6"><b>Total do pedido</b></td><td><b>${brl(total)}</b></td><td colspan="2"></td></tr></table></div>
+  <p><small>Gerado em ${fmtData(hoje())} pelo Sistema de Compras.</small></p></div>`
+  :'<p>Selecione um número de pedido com itens. Preencha os dados da empresa em Dados para saírem no relatório.</p>';
+ return `<section><h2>🧾 Relatório de pedido</h2>
+ <label>Número do pedido<select onchange="relPedido=this.value;render()">${numeros.map(n=>`<option ${n===relPedido?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+ <p><button onclick="imprimirRelatorio()">🖨️ Imprimir / salvar PDF</button></p>
+ <div id="relCorpo">${corpo}</div></section>`;
+}
+function imprimirRelatorio(){$('printArea').innerHTML=$('relCorpo').innerHTML;window.print()}
+function vMensagens(){
+ return `<section><h2>✉️ Mensagens prontas para fornecedor</h2><div class="grid">
+ <label>Fornecedor<input id="m_forn" list="dlForn"></label>
+ <label>Produto / pedido<input id="m_prod" list="dlProd"></label>
+ <label>Modelo<select id="m_modelo">
+ <option value="cotacao">Pedir cotação</option><option value="status">Status do pedido</option>
+ <option value="divergencia">Divergência na entrega/NF</option><option value="negociar">Negociar preço</option>
+ <option value="pagamento">Confirmar pagamento</option></select></label></div>
+ <p><button onclick="gerarMsg()">Gerar mensagem</button></p>
+ <textarea id="m_texto" rows="7"></textarea>
+ <p><button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText($('m_texto').value)">Copiar</button>
+ <button class="sec" onclick="window.open('https://wa.me/?text='+encodeURIComponent($('m_texto').value),'_blank')">Abrir no WhatsApp</button></p>
+ <p><small>O botão do WhatsApp só abre a conversa com o texto pronto — quem envia é você.</small></p></section>`;
+}
+function gerarMsg(){
+ const f=$('m_forn').value||'fornecedor',p=$('m_prod').value||'o item',m=$('m_modelo').value;
+ $('m_texto').value={
+ cotacao:`Olá, ${f}. Pode me passar cotação de ${p}, com preço, frete, prazo de entrega e condição de pagamento? Preciso comparar o custo total. Obrigado.`,
+ status:`Olá, ${f}. Qual o status de ${p}? Já foi faturado/enviado? Qual a previsão de entrega? Obrigado.`,
+ divergencia:`Olá, ${f}. Encontrei uma divergência em ${p} (entrega/nota fiscal). Pode verificar e me retornar com a correção? Obrigado.`,
+ negociar:`Olá, ${f}. Recebi cotações de ${p} e a sua ficou acima da melhor. Consegue melhorar o preço ou o frete para fecharmos com você? Obrigado.`,
+ pagamento:`Olá, ${f}. Confirmando o pagamento referente a ${p}. Pode confirmar o recebimento? Obrigado.`}[m];
+}
+function vDados(){
+ const cfg=DB.config;
+ return `<section><h2>⚙️ Dados, importação e backup</h2>
+ <h3>📥 Importar da sua planilha</h3>
+ <p><small>Selecione o arquivo da <b>Planilha Oficial do Comprador</b> (.xlsx) — o sistema lê as abas Pedidos, Produtos e Fornecedores e traz tudo para cá, sem enviar nada para fora do aparelho. Também aceita CSV (escolha o tipo antes). Reimportar atualiza os registros existentes (status, pagamento etc.), sem duplicar.</small></p>
+ <div class="grid"><label>Tipo (só para CSV)<select id="imp_tipo"><option value="auto">Automático (xlsx)</option><option value="pedidos">Pedidos</option><option value="produtos">Produtos</option><option value="fornecedores">Fornecedores</option></select></label>
+ <label>Arquivo .xlsx ou .csv<input id="imp_arq" type="file" accept=".xlsx,.csv"></label></div>
+ <p><button onclick="importarArquivo()">Importar</button></p><div id="imp_res"></div>
+ <h3>💾 Backup e exportação</h3>
+ <p><small>Faça backup com frequência e use o mesmo arquivo para levar os dados do celular para o PC (e vice-versa): exporte aqui, importe lá.</small></p>
+ <p><button onclick="exportarJSON()">Exportar backup completo (JSON)</button>
+ <label style="display:inline-block;margin-left:8px">Restaurar backup <input id="bk_arq" type="file" accept=".json" onchange="restaurarJSON(this)"></label></p>
+ <p><button class="sec" onclick="exportarCSV('pedidos')">Pedidos p/ Excel (CSV)</button>
+ <button class="sec" onclick="exportarCSV('produtos')">Produtos p/ Excel</button>
+ <button class="sec" onclick="exportarCSV('fornecedores')">Fornecedores p/ Excel</button></p>
+ <h3>🏢 Dados da empresa (saem no relatório) e parâmetros</h3><div class="grid">
+ ${campo('cfg_empresa','Empresa',cfg.empresa)}${campo('cfg_cnpj','CNPJ',cfg.cnpj)}
+ ${campo('cfg_endereco','Endereço',cfg.endereco)}${campo('cfg_comprador','Comprador responsável',cfg.comprador)}
+ ${campo('cfg_contato','Telefone / e-mail',cfg.contato)}
+ ${campo('cfg_alerta','Alerta de alta de preço (%)',cfg.alertaAlta,'number')}
+ ${campo('cfg_antec','Antecedência do alerta de compra (dias)',cfg.antecedencia,'number')}
+ ${campo('cfg_classeA','Pontualidade mínima classe A (%)',cfg.classeA,'number')}
+ ${campo('cfg_classeB','Pontualidade mínima classe B (%)',cfg.classeB,'number')}</div>
+ <p><button onclick="salvarConfig()">Salvar configurações</button></p>
+ <h3>🧪 Testar / recomeçar</h3>
+ <p><button class="sec" onclick="carregarExemplo()">Carregar dados de exemplo</button>
+ <button class="danger" onclick="apagarTudo()">Apagar todos os dados</button></p>
+ <p><small>Hoje no sistema: ${DB.pedidos.length} pedido(s), ${DB.produtos.length} produto(s), ${DB.fornecedores.length} fornecedor(es), ${DB.contratos.length} contrato(s).</small></p>
+ </section>`;
+}
+function salvarConfig(){
+ Object.assign(DB.config,{empresa:$('cfg_empresa').value.trim(),cnpj:$('cfg_cnpj').value.trim(),
+ endereco:$('cfg_endereco').value.trim(),comprador:$('cfg_comprador').value.trim(),contato:$('cfg_contato').value.trim(),
+ alertaAlta:+$('cfg_alerta').value||5,antecedencia:+$('cfg_antec').value||7,
+ classeA:+$('cfg_classeA').value||90,classeB:+$('cfg_classeB').value||70});
+ salvar();alert('Configurações salvas.');
+}
+function baixar(nome,conteudo,tipo){const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([conteudo],{type:tipo}));a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function exportarJSON(){baixar('backup-sistema-compras-'+hoje()+'.json',JSON.stringify(DB,null,1),'application/json')}
+async function restaurarJSON(input){
+ const arq=input.files[0];if(!arq)return;
+ try{const dados=JSON.parse(await arq.text());
+  if(!dados.pedidos||!dados.produtos)throw new Error('formato');
+  if(!confirm('Restaurar o backup substitui os dados atuais deste aparelho. Continuar?'))return;
+  DB={...padrao(),...dados};DB.config={...padrao().config,...(dados.config||{})};
+  salvar();render();alert('Backup restaurado.');
+ }catch(e){alert('Arquivo de backup inválido.')}
+}
+function csvEscape(v){const s=String(v??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
+function exportarCSV(tipo){
+ let cab,linhas;
+ if(tipo==='pedidos'){cab=['Pedido','Data Pedido','Código','Produto','Categoria','Un','Obra','Qtd','Status',
+  'Fornecedor 1','Valor 1','Fornecedor 2','Valor 2','Fornecedor 3','Valor 3','Fornecedor 4','Valor 4','Fornecedor 5','Valor 5',
+  'Escolhido','Negociado','Frete','Prazo Pgto','Prazo Entrega','Data Prevista','Data Real','Nota Fiscal','Pago','Fornecedor Final','Valor Final','Total','Saving'];
+  linhas=DB.pedidos.map(p=>{const d=decidirPedido(p);const c=[0,1,2,3,4].flatMap(i=>{const x=(p.cotacoes||[])[i]||{};return[x.fornecedor||'',x.valor||'']});
+   return[p.numero,p.dataPedido,p.codigo,p.produto,p.categoria,p.un,p.obra,p.qtd,p.status,...c,p.escolhido,p.negociado,p.frete,
+   p.prazoPgto,p.prazoEntrega,p.dataPrevista,p.dataReal,p.nf,p.pago?'Sim':'Não',d.fornFinal,d.valorFinal,d.total.toFixed(2),d.saving.toFixed(2)]});
+ }else if(tipo==='produtos'){cab=['Código','Descrição','Categoria','Unidade'];
+  linhas=DB.produtos.map(p=>[p.codigo,p.descricao,p.categoria,p.unidade]);
+ }else{cab=['Empresa','Razão Social','CNPJ','Contato','Ramo','Telefone','E-mail','Cidade','UF'];
+  linhas=DB.fornecedores.map(f=>[f.empresa,f.razao,f.cnpj,f.contato,f.ramo,f.telefone,f.email,f.cidade,f.uf]);}
+ baixar(tipo+'-'+hoje()+'.csv','\uFEFF'+[cab,...linhas].map(l=>l.map(csvEscape).join(';')).join('\r\n'),'text/csv');
+}
+function apagarTudo(){if(confirm('Apagar TODOS os dados deste aparelho? Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad')}catch(e){}salvar();render()}}
+function carregarExemplo(){
+ if(DB.pedidos.length&&!confirm('Já há dados. Adicionar o exemplo mesmo assim?'))return;
+ const forn=['Casa Forte Materiais','ConstruMax','Depósito Central'];
+ forn.forEach(n=>{if(!DB.fornecedores.some(f=>f.empresa===n))DB.fornecedores.push({id:uid(),empresa:n,razao:'',cnpj:'',contato:'',ramo:'Material de construção',telefone:'',email:'',cidade:'Eunápolis',uf:'BA',obs:''})});
+ const prod=[['CIM-01','Cimento CP-II 50kg','Estrutura','sc'],['FER-10','Vergalhão 10mm 12m','Estrutura','br'],['TIN-05','Tinta acrílica 18L','Acabamento','lt']];
+ prod.forEach(([codigo,descricao,categoria,unidade])=>{if(!DB.produtos.some(p=>p.descricao===descricao))DB.produtos.push({id:uid(),codigo,descricao,categoria,unidade})});
+ const mk=(numero,dataPedido,produto,qtd,cotacoes,status,extra={})=>DB.pedidos.push({id:uid(),numero,dataPedido,codigo:'',produto,categoria:'',un:'un',obra:'Obra Exemplo',qtd,status,
+  cotacoes:cotacoes.map(([fornecedor,valor])=>({fornecedor,valor})),escolhido:'',negociado:0,frete:0,prazoPgto:30,prazoEntrega:5,
+  dataPrevista:addDias(dataPedido,5),dataReal:'',nf:'',pago:false,...extra});
+ mk('EX-1',addDias(hoje(),-95),'Cimento CP-II 50kg',200,[[forn[0],32.5],[forn[1],34],[forn[2],33.2]],'Recebido',{dataReal:addDias(hoje(),-90),pago:true,nf:'1234'});
+ mk('EX-2',addDias(hoje(),-40),'Cimento CP-II 50kg',200,[[forn[0],34.9],[forn[1],35.5],[forn[2],34.2]],'Recebido',{dataReal:addDias(hoje(),-33),pago:true,nf:'1401'});
+ mk('EX-3',addDias(hoje(),-6),'Vergalhão 10mm 12m',120,[[forn[0],58],[forn[1],55.9],[forn[2],57.4]],'Comprado',{dataPrevista:addDias(hoje(),-1)});
+ mk('EX-4',hoje(),'Tinta acrílica 18L',40,[[forn[0],289],[forn[1],305]],'Em cotação',{});
+ salvar();ir('inicio');
+}
+/* ---------- Importação XLSX/CSV (tudo no aparelho) ---------- */
+async function lerXlsx(arquivo){
+ const buf=new Uint8Array(await arquivo.arrayBuffer());
+ const dv=new DataView(buf.buffer);
+ // localiza o fim do diretório central
+ let eocd=-1;for(let i=buf.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+ if(eocd<0)throw new Error('não é um xlsx válido');
+ const total=dv.getUint16(eocd+10,true);let off=dv.getUint32(eocd+16,true);
+ const entradas={};
+ for(let n=0;n<total;n++){
+   const metodo=dv.getUint16(off+10,true),tamComp=dv.getUint32(off+20,true);
+   const tamNome=dv.getUint16(off+28,true),tamExtra=dv.getUint16(off+30,true),tamComent=dv.getUint16(off+32,true);
+   const nome=new TextDecoder().decode(buf.slice(off+46,off+46+tamNome));
+   entradas[nome]={metodo,tamComp,local:dv.getUint32(off+42,true)};
+   off+=46+tamNome+tamExtra+tamComent;
+ }
+ async function extrair(nome){
+   const e=entradas[nome];if(!e)return null;
+   const tamNome=dv.getUint16(e.local+26,true),tamExtra=dv.getUint16(e.local+28,true);
+   const inicio=e.local+30+tamNome+tamExtra;
+   const comp=buf.slice(inicio,inicio+e.tamComp);
+   if(e.metodo===0)return comp;
+   const ds=new DecompressionStream('deflate-raw');
+   return new Uint8Array(await new Response(new Blob([comp]).stream().pipeThrough(ds)).arrayBuffer());
+ }
+ const dec=b=>new TextDecoder().decode(b);
+ const parser=new DOMParser();
+ let compartilhadas=[];
+ const ss=await extrair('xl/sharedStrings.xml');
+ if(ss){const doc=parser.parseFromString(dec(ss),'text/xml');
+  compartilhadas=[...doc.getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));}
+ const wb=parser.parseFromString(dec(await extrair('xl/workbook.xml')),'text/xml');
+ const rels=parser.parseFromString(dec(await extrair('xl/_rels/workbook.xml.rels')),'text/xml');
+ const relMap={};[...rels.getElementsByTagName('Relationship')].forEach(r=>relMap[r.getAttribute('Id')]=r.getAttribute('Target'));
+ const abas=[];
+ for(const sh of wb.getElementsByTagName('sheet')){
+   const rid=sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+   let alvo=relMap[rid]||'';if(!alvo.startsWith('xl/'))alvo='xl/'+alvo.replace(/^\//,'');
+   const dados=await extrair(alvo);if(!dados)continue;
+   const doc=parser.parseFromString(dec(dados),'text/xml');
+   const linhas=[];
+   for(const row of doc.getElementsByTagName('row')){
+     const celulas=[];
+     for(const c of row.getElementsByTagName('c')){
+       const ref=c.getAttribute('r')||'';const col=ref.replace(/[0-9]/g,'');
+       let idx=0;for(const ch of col)idx=idx*26+(ch.charCodeAt(0)-64);idx--;
+       const t=c.getAttribute('t');
+       const v=c.getElementsByTagName('v')[0];
+       let val='';
+       if(t==='s'&&v)val=compartilhadas[+v.textContent]??'';
+       else if(t==='inlineStr')val=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');
+       else if(v)val=isNaN(+v.textContent)?v.textContent:+v.textContent;
+       if(idx>=0)celulas[idx]=val;
+     }
+     linhas.push(celulas);
+   }
+   abas.push({nome:sh.getAttribute('name'),linhas});
+ }
+ return abas;
+}
+function acharCabecalho(linhas,necessarias){
+ for(let i=0;i<Math.min(linhas.length,20);i++){
+   const cab=(linhas[i]||[]).map(norm);
+   if(necessarias.every(n=>cab.includes(norm(n))))return{indice:i,cabecalho:cab};
+ }
+ return null;
+}
+function importarLinhas(tipo,linhas){
+ let add=0,ign=0,atu=0;
+ const mapa={
+  pedidos:{cab:['Pedido','Produto'],fn:(get)=>{const produto=String(get('Produto')||'').trim();if(!produto&&!String(get('Código')||'').trim())return false;
+    const numero=String(get('Pedido')||'').trim();
+    const cotacoes=[1,2,3,4,5].map(i=>({fornecedor:String(get('Fornecedor '+i)||'').trim(),valor:parseNumero(get('Valor '+i))})).filter(c=>c.fornecedor&&c.valor>0);
+    let status=String(get('Status')||'Comprar').trim();
+    if(!STATUS.includes(status))status=/receb/i.test(status)?'Recebido':/cot/i.test(status)?'Em cotação':/cancel/i.test(status)?'Cancelado':'Comprar';
+    const registro={numero,dataPedido:parseData(get('Data Pedido'))||hoje(),codigo:String(get('Código')||''),
+     produto,categoria:String(get('Categoria')||''),un:String(get('Un')||get('Unidade')||'un'),obra:String(get('Obra')||''),
+     qtd:parseNumero(get('Qtd'))||1,status,cotacoes,escolhido:String(get('Escolhido')||'').trim(),
+     negociado:parseNumero(get('Negociado')),frete:parseNumero(get('Frete')),prazoPgto:parseNumero(get('Prazo Pgto')),
+     prazoEntrega:parseNumero(get('Prazo Entrega')),dataPrevista:parseData(get('Data Prevista')),
+     dataReal:parseData(get('Data Real')),nf:String(get('Nota Fiscal')||''),
+     pago:/^(sim|s|1|true|x)$/i.test(String(get('Pago')||'').trim())};
+    const existente=DB.pedidos.find(p=>(numero&&p.numero===numero&&norm(p.produto)===norm(produto))||(!numero&&norm(p.produto)===norm(produto)&&p.dataPedido===registro.dataPedido));
+    if(existente){Object.assign(existente,registro);return'atualizado'}
+    DB.pedidos.push({id:uid(),...registro});return true;}},
+  produtos:{cab:['Código','Descrição'],fn:(get)=>{const descricao=String(get('Descrição')||'').trim();if(!descricao)return false;
+    const registro={codigo:String(get('Código')||''),descricao,categoria:String(get('Categoria')||''),unidade:String(get('Unidade')||get('Un')||'un')};
+    const existente=DB.produtos.find(p=>norm(p.descricao)===norm(descricao));
+    if(existente){Object.assign(existente,registro);return'atualizado'}
+    DB.produtos.push({id:uid(),...registro});return true;}},
+  fornecedores:{cab:['Empresa'],fn:(get)=>{const empresa=String(get('Empresa')||'').trim();if(!empresa)return false;
+    const registro={empresa,razao:String(get('Razão Social')||''),cnpj:String(get('CNPJ')||''),
+     contato:String(get('Contato')||''),ramo:String(get('Ramo')||''),telefone:String(get('Telefone')||''),
+     email:String(get('E-mail')||get('Email')||''),cidade:String(get('Cidade')||''),uf:String(get('UF')||'')};
+    const existente=DB.fornecedores.find(f=>norm(f.empresa)===norm(empresa));
+    if(existente){Object.assign(existente,registro);return'atualizado'}
+    DB.fornecedores.push({id:uid(),...registro,obs:''});return true;}}
+ }[tipo];
+ const achado=acharCabecalho(linhas,mapa.cab);
+ if(!achado)return{add:0,ign:0,erro:'cabeçalho não encontrado'};
+ const idx={};achado.cabecalho.forEach((h,i)=>{if(h&&!(h in idx))idx[h]=i});
+ for(let i=achado.indice+1;i<linhas.length;i++){
+   const linha=linhas[i]||[];
+   if(!linha.some(v=>v!==''&&v!==undefined&&v!==null))continue;
+   const get=nome=>{const j=idx[norm(nome)];let v=j===undefined?'':(linha[j]??'');
+     if(typeof v==='string'&&/^#(ERROR|REF|VALUE|N\/A|DIV)/.test(v.trim()))v='';return v};
+   try{const r=mapa.fn(get);if(r==='atualizado')atu++;else if(r)add++;else ign++;}catch(e){ign++}
+ }
+ return{add,ign,atu};
+}
+async function importarArquivo(){
+ const arq=$('imp_arq').files[0];const res=$('imp_res');
+ if(!arq){res.innerHTML='<p class="warn">Escolha o arquivo primeiro.</p>';return}
+ res.innerHTML='<p>Lendo arquivo…</p>';
+ try{
+   let relatorio=[];
+   if(/\.xlsx$/i.test(arq.name)){
+     const abas=await lerXlsx(arq);
+     const tentativas=[['pedidos',['Pedido','Produto']],['produtos',['Código','Descrição']],['fornecedores',['Empresa','CNPJ']]];
+     for(const[tipo,cab]of tentativas){
+       let feito=false;
+       for(const aba of abas){if(acharCabecalho(aba.linhas,cab)){const r=importarLinhas(tipo,aba.linhas);
+         relatorio.push(`${tipo}: ${r.add} novo(s), ${r.atu||0} atualizado(s), ${r.ign} ignorado(s) (aba ${aba.nome})`);feito=true;break}}
+       if(!feito)relatorio.push(`${tipo}: aba não encontrada`);
+     }
+   }else{
+     const tipo=$('imp_tipo').value;
+     if(tipo==='auto'){res.innerHTML='<p class="warn">Para CSV, escolha o tipo (Pedidos, Produtos ou Fornecedores).</p>';return}
+     const r=importarLinhas(tipo,parseCSV(await arq.text()));
+     relatorio.push(r.erro?('Erro: '+r.erro):`${tipo}: ${r.add} novo(s), ${r.atu||0} atualizado(s), ${r.ign} ignorado(s)`);
+   }
+   // produto do pedido pode vir de fórmula: recupera pelo código
+   for(const p of DB.pedidos){if(!p.produto&&p.codigo){const pr=DB.produtos.find(x=>String(x.codigo)===String(p.codigo));if(pr)p.produto=pr.descricao}}
+   DB.pedidos=DB.pedidos.filter(p=>p.produto);
+   // garante cadastros citados nos pedidos
+   for(const p of DB.pedidos){
+     if(p.produto&&!DB.produtos.some(x=>norm(x.descricao)===norm(p.produto)))
+       DB.produtos.push({id:uid(),codigo:p.codigo||'',descricao:p.produto,categoria:p.categoria||'',unidade:p.un||'un'});
+     for(const c of cotacoesValidas(p))if(!DB.fornecedores.some(x=>norm(x.empresa)===norm(c.fornecedor)))
+       DB.fornecedores.push({id:uid(),empresa:c.fornecedor,razao:'',cnpj:'',contato:'',ramo:'',telefone:'',email:'',cidade:'',uf:'',obs:''});
+   }
+   salvar();res.innerHTML='<p class="ok">✅ '+relatorio.join('<br>')+'<br>Confira no Início e na Agenda.</p>';
+ }catch(e){res.innerHTML='<p class="warn">Não consegui ler o arquivo ('+esc(e.message)+'). Confira se é o .xlsx da planilha oficial ou um CSV com cabeçalho.</p>'}
+}
+carregar();atualizarDatalists();render();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
