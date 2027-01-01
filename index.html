@@ -311,7 +311,7 @@ const MODELOS_APOSENTADOS={'gemini-2.5-flash-lite':'gemini-3.5-flash-lite',
  'gemini-2.0-flash':'gemini-3.5-flash-lite'};
 const PROVEDORES_IA=[
  {id:'gemini',nome:'Google Gemini',modeloPadrao:'gemini-3.5-flash-lite',
-  limite:'Grátis sem cartão. Flash-Lite: cerca de 15/min e 500–1.000/dia (varia por projeto; veja no AI Studio). No grátis, o Google pode usar o texto para melhorar o produto — não envie dado sigiloso.',
+  limite:'Grátis sem cartão. Flash-Lite: cerca de 15/min e 500–1.000/dia (varia por projeto; veja no AI Studio). No grátis, o Google pode usar o texto/foto enviado para melhorar o produto — não envie dado sigiloso. É ele quem lê foto/print de cotação.',
   cadastro:'1) Abra aistudio.google.com e entre com seu Google. 2) Toque em "Get API key" / "Create API key". 3) Copie a chave e cole aqui. Não ative cobrança (billing).',
   urlCadastro:'https://aistudio.google.com/apikey'},
  {id:'groq',nome:'Groq',modeloPadrao:'openai/gpt-oss-120b',
@@ -322,13 +322,17 @@ const PROVEDORES_IA=[
   limite:'Grátis sem cartão: 20/min e 50/dia nos modelos terminados em :free. Só usamos modelo :free — nunca cobra. Nos modelos grátis, o provedor pode registrar o texto enviado; não envie documento sigiloso.',
   cadastro:'1) Abra openrouter.ai e crie a conta grátis (não compre créditos). 2) Menu "Keys" → "Create Key". 3) Copie e cole aqui.',
   urlCadastro:'https://openrouter.ai/keys'}];
-function montarRequisicaoIA(cfg,prompt){
+function montarRequisicaoIA(cfg,prompt,imagem){
  const modeloBruto=cfg.modelo||(PROVEDORES_IA.find(p=>p.id===cfg.id)||{}).modeloPadrao||'';
  const modelo=MODELOS_APOSENTADOS[modeloBruto]||modeloBruto;
- if(cfg.id==='gemini')return{url:'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(modelo)+':generateContent',
+ if(cfg.id==='gemini'){const parts=[{text:prompt}];
+  if(imagem)parts.push({inline_data:{mime_type:imagem.mime,data:imagem.dados}});
+  return{url:'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(modelo)+':generateContent',
   headers:{'Content-Type':'application/json','x-goog-api-key':cfg.chave},
-  body:{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}}};
- const chat={model:modelo,messages:[{role:'user',content:prompt}],temperature:0};
+  body:{contents:[{parts}],generationConfig:{temperature:0,responseMimeType:'application/json'}}}}
+ const conteudo=imagem?[{type:'text',text:prompt},
+  {type:'image_url',image_url:{url:'data:'+imagem.mime+';base64,'+imagem.dados}}]:prompt;
+ const chat={model:modelo,messages:[{role:'user',content:conteudo}],temperature:0};
  if(cfg.id==='groq')return{url:'https://api.groq.com/openai/v1/chat/completions',
   headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.chave},body:chat};
  if(cfg.id==='openrouter'){if(!/:free$/.test(modelo))throw new Error('modelo OpenRouter precisa terminar em :free');return{url:'https://openrouter.ai/api/v1/chat/completions',
@@ -346,15 +350,18 @@ function extrairTextoRespostaIA(id,json){
 }
 /* Rodízio: tenta na ordem; limite (429) ou erro troca para a próxima sozinha.
    fetchFn injetável para teste. configs: [{id,chave,conta,modelo,ativo,cooldownAte}] */
-async function chamarIA(prompt,configs,fetchFn,agora){
+async function chamarIA(prompt,configs,fetchFn,agora,imagem){
  const f=fetchFn||((u,o)=>fetch(u,o));const t=agora||Date.now();
  const tentativas=[];
  for(const cfg of configs){
   if(!cfg.ativo||!cfg.chave)continue;
+  /* Foto/print: quem lê imagem com as chaves atuais é o Gemini (OpenRouter só se o
+     modelo :free escolhido tiver visão). O modelo padrão do Groq é só texto. */
+  if(imagem&&cfg.id==='groq'){tentativas.push({id:cfg.id,erro:'modelo atual não lê foto'});continue}
   if(cfg.id==='cloudflare'&&!cfg.conta){tentativas.push({id:cfg.id,erro:'sem Account ID'});continue}
   if(cfg.cooldownAte&&cfg.cooldownAte>t){tentativas.push({id:cfg.id,erro:'em espera (limite)'});continue}
   try{
-   const req=montarRequisicaoIA(cfg,prompt);
+   const req=montarRequisicaoIA(cfg,prompt,imagem);
    const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
    const timer=ctrl?setTimeout(()=>ctrl.abort(),45000):null;
    let resp;try{resp=await f(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal:ctrl?ctrl.signal:undefined});}
@@ -373,10 +380,68 @@ async function chamarIA(prompt,configs,fetchFn,agora){
  }
  return{texto:'',provedor:'',tentativas};
 }
-function montarPromptCotacao(texto){
- return 'Você organiza cotações de compra de uma empresa brasileira. Leia o texto abaixo (extraído de PDF/XML de orçamento) e devolva SOMENTE um JSON válido, sem comentários, neste formato:\n'+
+function montarPromptCotacao(texto,ehFoto){
+ const cabeca=ehFoto
+  ?'Você organiza cotações de compra de uma empresa brasileira. Leia a IMAGEM anexada (foto de cotação impressa, imagem recebida no WhatsApp ou print de tela) e devolva SOMENTE um JSON válido, sem comentários, neste formato:\n'
+  :'Você organiza cotações de compra de uma empresa brasileira. Leia o texto abaixo (extraído de PDF/XML de orçamento) e devolva SOMENTE um JSON válido, sem comentários, neste formato:\n';
+ const regrasFoto=ehFoto
+  ?' Leia a tabela inteira, linha por linha, sem pular item. Ignore hora, bateria, nome do contato e botões da tela do celular. Se houver preço riscado e preço novo do mesmo item, use o preço final cotado. Se o valor mostrado for o total da linha e houver quantidade, calcule o valor unitário dividindo o total pela quantidade. Trecho ilegível ou cortado: não chute — deixe o campo vazio ou 0.'
+  :'';
+ return cabeca+
  '{"fornecedor":"","cnpj":"","uf":"","prazoEntregaDias":0,"prazoPagamentoDias":0,"frete":0,"condicoes":"","itens":[{"produto":"","codigo":"","ncm":"","quantidade":0,"unidade":"un","valorUnitario":0}]}\n'+
- 'Regras: valores em reais como número (ex.: 1234.56); não invente nada — campo que não aparecer fica vazio ou 0; não calcule tributos nem alíquotas; quantidade e valor unitário exatamente como no documento.\n\nTEXTO DA COTAÇÃO:\n'+String(texto||'').slice(0,12000);
+ 'Regras: valores em reais como número (ex.: 1234.56); não invente nada — campo que não aparecer fica vazio ou 0; não calcule tributos nem alíquotas; quantidade e valor unitário exatamente como no documento.'+regrasFoto+
+ (ehFoto?'':'\n\nTEXTO DA COTAÇÃO:\n'+String(texto||'').slice(0,12000));
+}
+/* Foto/print da cotação: reduz no aparelho (lado maior até 2200px, JPEG) para a IA
+   ler rápido e sem estourar limite; se o navegador não abrir o formato (ex.: HEIC),
+   manda o arquivo original quando o Gemini aceita o tipo. */
+function ehArquivoImagem(arq){
+ return /^image\//.test(arq.type||'')||/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(arq.name||'');
+}
+function bufferParaBase64(buf){
+ const bytes=new Uint8Array(buf);let bin='';
+ for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+ return btoa(bin);
+}
+function comLimiteTempo(promessa,ms){
+ return Promise.race([promessa,new Promise((_,err)=>setTimeout(()=>err(new Error('demorou demais')),ms))]);
+}
+async function prepararImagemIA(arq){
+ try{
+  let bmp=null;
+  if(typeof createImageBitmap!=='undefined'){try{bmp=await comLimiteTempo(createImageBitmap(arq),8000)}catch(e){}}
+  if(!bmp){
+   const url=URL.createObjectURL(arq);
+   try{bmp=await comLimiteTempo(new Promise((ok,err)=>{const im=new Image();
+    im.onload=()=>ok(im);im.onerror=err;im.src=url;}),8000);}
+   finally{URL.revokeObjectURL(url)}
+  }
+  const largura=bmp.width||bmp.naturalWidth,altura=bmp.height||bmp.naturalHeight;
+  if(!largura||!altura)throw new Error('imagem sem tamanho');
+  const escala=Math.min(1,2200/Math.max(largura,altura));
+  const tela=document.createElement('canvas');
+  tela.width=Math.max(1,Math.round(largura*escala));
+  tela.height=Math.max(1,Math.round(altura*escala));
+  const ctx=tela.getContext('2d');
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,tela.width,tela.height);
+  ctx.drawImage(bmp,0,0,tela.width,tela.height);
+  if(bmp.close)bmp.close();
+  try{
+   const blob=await comLimiteTempo(new Promise(ok=>tela.toBlob(ok,'image/jpeg',0.87)),8000);
+   if(!blob)throw new Error('não consegui converter a foto');
+   return{mime:'image/jpeg',dados:bufferParaBase64(await blob.arrayBuffer())};
+  }catch(e){
+   const dataUrl=tela.toDataURL('image/jpeg',0.87);
+   return{mime:'image/jpeg',dados:dataUrl.slice(dataUrl.indexOf(',')+1)};
+  }
+ }catch(e){
+  const mime=/\.png$/i.test(arq.name||'')?'image/png':/\.webp$/i.test(arq.name||'')?'image/webp'
+   :/\.heic$/i.test(arq.name||'')?'image/heic':/\.heif$/i.test(arq.name||'')?'image/heif'
+   :(/^(image\/(jpeg|png|webp|heic|heif))$/.test(arq.type||'')?arq.type:'');
+  if(mime&&arq.size<=6*1024*1024)
+   return{mime,dados:bufferParaBase64(await arq.arrayBuffer())};
+  throw new Error('não consegui abrir essa foto neste aparelho — tente uma foto JPG ou um print da tela');
+ }
 }
 function parseRespostaIA(texto){
  const s=String(texto||'');const ini=s.indexOf('{'),fim=s.lastIndexOf('}');
@@ -1357,10 +1422,12 @@ function vIA(){
   <button class="sec" onclick="descartarRascunho(${i})">Descartar</button></p>
   <p><small>Ao lançar: cria pedido "Em cotação" por item ou soma a cotação no pedido aberto do mesmo produto. Depois veja a decisão em Mapa Cotações.</small></p>
   </section>`).join('');
- return `<section><h2>🤖 IA Cotações — leitura automática de PDF/XML</h2>
- <p><small>Baixe aqui os arquivos de cotação que recebeu (<b>PDF ou XML</b>, vários de uma vez). O sistema lê no aparelho; se tiver chave de IA grátis configurada, a IA organiza os campos. <b>Você confere tudo antes de salvar</b> — nada entra errado calado. Sem chave, a leitura local por regras já funciona para XML e PDF com texto e <b>nada sai do aparelho</b>. Com chave, o <b>texto da cotação é enviado</b> ao provedor de IA da vez (Google/Groq/OpenRouter) — não envie documento sigiloso.</small></p>
- <div class="grid"><label>Arquivos de cotação (.pdf, .xml, .txt)<input id="ia_arqs" type="file" accept=".pdf,.xml,.txt" multiple></label></div>
+ return `<section><h2>🤖 IA Cotações — leitura automática de PDF/XML/foto</h2>
+ <p><small>Baixe aqui as cotações que recebeu: <b>PDF, XML, foto da galeria, imagem do WhatsApp ou print</b> (vários de uma vez), ou <b>tire a foto da cotação impressa</b> no botão abaixo. <b>Você confere tudo antes de salvar</b> — nada entra errado calado. Sem chave, a leitura local por regras já funciona para XML e PDF com texto e <b>nada sai do aparelho</b>. Com chave, o <b>texto — e, no caso de foto/print, a própria imagem — é enviado</b> ao provedor de IA da vez (foto quem lê é o Gemini) — não envie documento sigiloso. No computador, você também pode copiar um print e apertar <b>Ctrl+V</b> nesta tela.</small></p>
+ <div class="grid"><label>Arquivos de cotação (.pdf, .xml, .txt ou foto/print)<input id="ia_arqs" type="file" accept=".pdf,.xml,.txt,image/*" multiple></label>
+ <label>📷 Tirar foto da cotação impressa<input id="ia_camera" type="file" accept="image/*" capture="environment" onchange="processarArquivosIA()"></label></div>
  <p><button onclick="processarArquivosIA()">📥 Ler cotações</button></p>
+ <p><small>Foto boa lê melhor: folha inteira na foto, de frente, sem sombra e sem cortar preço. Se a cotação tiver várias páginas, mande uma foto de cada página.</small></p>
  <details><summary>Ou cole o texto da cotação (WhatsApp/e-mail)</summary>
  <textarea id="ia_texto" rows="6" placeholder="Cole aqui o texto da cotação..."></textarea>
  <p><button class="sec" onclick="processarTextoIA()">Ler texto colado</button></p></details>
@@ -1417,20 +1484,40 @@ async function organizarComIA(texto,origem){
  if(String(texto).length>12000)via+=' · ⚠️ texto longo cortado em 12 mil caracteres para a IA — confira se faltou item';
  rasc._origem=origem+' · '+via;return rasc;
 }
+async function organizarFotoComIA(arq){
+ const cfgs=carregarIA();
+ const temLeitorDeFoto=cfgs.some(c=>c.ativo&&c.chave&&(c.id==='gemini'||c.id==='openrouter'));
+ if(!temLeitorDeFoto)
+  throw new Error('foto/print precisa da chave do Gemini cadastrada neste aparelho (abaixo, item 1 — grátis, sem cartão). No celular ela já está salva; no computador, cole uma vez.');
+ const imagem=await prepararImagemIA(arq);
+ const r=await chamarIA(montarPromptCotacao('',true),cfgs,null,null,imagem);salvarIA(cfgs);
+ if(!r.texto)
+  throw new Error('a IA não conseguiu ler a foto'+(r.tentativas.length?' ('+r.tentativas.map(t=>t.id+': '+t.erro).join('; ')+')':'')+' — tente foto mais nítida, de frente e com a folha inteira');
+ let rasc;
+ try{rasc=parseRespostaIA(r.texto)}
+ catch(e){throw new Error('a IA respondeu, mas não deu para organizar os itens dessa foto — tente outra foto ou um print mais nítido')}
+ rasc._origem=arq.name+' · foto lida pela IA '+r.provedor;
+ return rasc;
+}
 async function processarArquivosIA(){
- const arqs=[...$('ia_arqs').files];
- if(!arqs.length){statusIA='<p class="warn">Escolha os arquivos primeiro.</p>';render();return}
+ const arqs=[...(($('ia_arqs')||{}).files||[]),...(($('ia_camera')||{}).files||[])];
+ if(!arqs.length){statusIA='<p class="warn">Escolha os arquivos ou tire a foto primeiro.</p>';render();return}
+ return processarListaArquivosIA(arqs);
+}
+async function processarListaArquivosIA(arqs){
  statusIA='<p>Lendo '+arqs.length+' arquivo(s)…</p>';render();
  const msgs=[];
  for(const arq of arqs){
-  if(arq.size>15*1024*1024){msgs.push('⚠️ '+arq.name+': arquivo maior que 15 MB — peça uma versão menor ao fornecedor.');continue}
+  const ehFoto=ehArquivoImagem(arq);
+  if(arq.size>(ehFoto?25:15)*1024*1024){msgs.push('⚠️ '+arq.name+': arquivo grande demais — peça uma versão menor ao fornecedor ou tire a foto de novo.');continue}
   try{
    let rasc;
-   if(/\.xml$/i.test(arq.name)){rasc=parseXMLCotacao(await arq.text());rasc._origem=arq.name+' · XML local';
+   if(ehFoto)rasc=await organizarFotoComIA(arq);
+   else if(/\.xml$/i.test(arq.name)){rasc=parseXMLCotacao(await arq.text());rasc._origem=arq.name+' · XML local';
     if(!rasc.itens.length)rasc=await organizarComIA(await arq.text(),arq.name);}
    else if(/\.pdf$/i.test(arq.name)){
     const texto=await extrairTextoPDF(new Uint8Array(await arq.arrayBuffer()));
-    if(texto.replace(/\s/g,'').length<40){msgs.push('⚠️ '+arq.name+': não consegui extrair texto (pode ser foto/escaneado ou fonte incorporada). Peça o PDF original/XML ao fornecedor ou cole o texto da cotação abaixo.');continue}
+    if(texto.replace(/\s/g,'').length<40){msgs.push('⚠️ '+arq.name+': não consegui extrair texto (pode ser foto/escaneado ou fonte incorporada). Tire uma foto ou print das páginas e envie como imagem aqui, ou peça o PDF original/XML ao fornecedor.');continue}
     rasc=await organizarComIA(texto,arq.name);}
    else rasc=await organizarComIA(await arq.text(),arq.name);
    if(rasc.itens.length){rascunhosIA.push(rasc);persistirRascunhos();msgs.push('✅ '+arq.name+': '+rasc.itens.length+' item(ns) de '+(rasc.fornecedor||'?')+' — confira abaixo.');}
@@ -1678,6 +1765,14 @@ function ouvirRemoto(){
 }
 function pararOuvintesSync(){ouvintesSync.forEach(f=>{try{f()}catch(e){}});ouvintesSync=[]}
 document.addEventListener('focusout',()=>{if(renderPendente){renderPendente=false;setTimeout(render,50)}});
+/* Print colado com Ctrl+V na tela IA Cotações (computador) entra no mesmo processo */
+document.addEventListener('paste',e=>{
+ if(tela!=='ia')return;
+ const arqs=[...((e.clipboardData||{}).files||[])].filter(ehArquivoImagem);
+ if(!arqs.length)return;
+ e.preventDefault();
+ processarListaArquivosIA(arqs.map((a,i)=>a.name?a:new File([a],'print-colado-'+(i+1)+'.png',{type:a.type})));
+});
 window.addEventListener('online',()=>{tentativasSync=0;if(usuarioSync)sincronizarAgora('online');else if(cfgFirebase())iniciarSync()});
 window.addEventListener('offline',()=>{if(usuarioSync){statusSyncTxt='📴 Sem internet: trabalhando offline. Sincroniza sozinho quando voltar.';atualizarBarraSync()}});
 function atualizarBarraSync(){
