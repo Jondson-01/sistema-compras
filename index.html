@@ -1474,7 +1474,7 @@ function salvarBaseTributos(){
    Configuração pública do Firebase pode ficar no código: quem protege os dados
    são as regras do Firestore (cada usuário só acessa users/{seu uid}) + login.
    Nenhuma chave secreta aqui. Chaves de IA continuam só no aparelho. */
-const FIREBASE_CONFIG_PADRAO=null; /* ← colar aqui a configuração do projeto Firebase antes de publicar (opcional: também dá para colar na tela Dados em cada aparelho) */
+const FIREBASE_CONFIG_PADRAO={apiKey:"AIzaSyDg1rE7PImlzmCKz5bVtlj_683PqzAp-XI",authDomain:"sistema-compras-300b8.firebaseapp.com",projectId:"sistema-compras-300b8",storageBucket:"sistema-compras-300b8.firebasestorage.app",messagingSenderId:"880529055168",appId:"1:880529055168:web:d1820582dff0765d53bc25"}; /* projeto Firebase do Jondson (01/01/2027); config pública por natureza — proteção é login Google + regras do Firestore */
 let fbAuth=null,fbDb=null,usuarioSync=null,statusSyncTxt='Sincronização não configurada neste aparelho.';
 let ultimaSyncTxt=(()=>{try{return localStorage.getItem('comprasUltimaSync')||''}catch(e){return ''}})();
 let syncTimer=null,empurrandoSync=false,pendenteSync=false,ultimoHashRemoto='',ouvintesSync=[];
