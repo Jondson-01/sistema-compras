@@ -304,8 +304,13 @@ function custoComTributos(cot,qtd,cfg,base){
 }
 /* Provedores de IA grátis (sem cartão) — limites conferidos em 31/12/2026.
    Cerebras e Mistral ficaram fora: hoje exigem cartão/crédito pago. */
+/* Modelos aposentados pelo Google para contas novas (erro 404 em 01/01/2027):
+   trocados automaticamente pelo substituto, mesmo se já estavam salvos. */
+const MODELOS_APOSENTADOS={'gemini-2.5-flash-lite':'gemini-3.5-flash-lite',
+ 'gemini-2.5-flash':'gemini-3.5-flash-lite','gemini-2.0-flash-lite':'gemini-3.5-flash-lite',
+ 'gemini-2.0-flash':'gemini-3.5-flash-lite'};
 const PROVEDORES_IA=[
- {id:'gemini',nome:'Google Gemini',modeloPadrao:'gemini-2.5-flash-lite',
+ {id:'gemini',nome:'Google Gemini',modeloPadrao:'gemini-3.5-flash-lite',
   limite:'Grátis sem cartão. Flash-Lite: cerca de 15/min e 500–1.000/dia (varia por projeto; veja no AI Studio). No grátis, o Google pode usar o texto para melhorar o produto — não envie dado sigiloso.',
   cadastro:'1) Abra aistudio.google.com e entre com seu Google. 2) Toque em "Get API key" / "Create API key". 3) Copie a chave e cole aqui. Não ative cobrança (billing).',
   urlCadastro:'https://aistudio.google.com/apikey'},
@@ -318,7 +323,8 @@ const PROVEDORES_IA=[
   cadastro:'1) Abra openrouter.ai e crie a conta grátis (não compre créditos). 2) Menu "Keys" → "Create Key". 3) Copie e cole aqui.',
   urlCadastro:'https://openrouter.ai/keys'}];
 function montarRequisicaoIA(cfg,prompt){
- const modelo=cfg.modelo||(PROVEDORES_IA.find(p=>p.id===cfg.id)||{}).modeloPadrao||'';
+ const modeloBruto=cfg.modelo||(PROVEDORES_IA.find(p=>p.id===cfg.id)||{}).modeloPadrao||'';
+ const modelo=MODELOS_APOSENTADOS[modeloBruto]||modeloBruto;
  if(cfg.id==='gemini')return{url:'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(modelo)+':generateContent',
   headers:{'Content-Type':'application/json','x-goog-api-key':cfg.chave},
   body:{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}}};
@@ -1304,7 +1310,7 @@ function descartarRascunho(i){capturarRascunhos();rascunhosIA.splice(i,1);persis
 function carregarIA(){
  try{const salvo=JSON.parse(localStorage.getItem('comprasIAv3')||'[]');
   return PROVEDORES_IA.map(p=>{const s=salvo.find(x=>x.id===p.id)||{};
-   return{id:p.id,chave:s.chave||'',conta:s.conta||'',modelo:s.modelo||p.modeloPadrao,
+   return{id:p.id,chave:s.chave||'',conta:s.conta||'',modelo:MODELOS_APOSENTADOS[s.modelo]||s.modelo||p.modeloPadrao,
     ativo:s.ativo!==false,cooldownAte:s.cooldownAte||0,usos:s.usos||0,ultimoUso:s.ultimoUso||''}});
  }catch(e){return PROVEDORES_IA.map(p=>({id:p.id,chave:'',conta:'',modelo:p.modeloPadrao,ativo:true,cooldownAte:0,usos:0}))}
 }
