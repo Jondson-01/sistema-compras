@@ -89,6 +89,16 @@ small{color:var(--muted)}
 .bar{height:18px;background:linear-gradient(90deg,#2563eb,#7c3aed,#c026d3);border-radius:5px;min-width:2px;transition:width .4s ease}
 .bar-bg{background:var(--surface-2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
 details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
+.bar-row.rotulo{grid-template-columns:minmax(110px,220px) 1fr 128px}
+.rosca{width:150px;height:150px;border-radius:50%;margin:8px auto;position:relative;flex:0 0 150px}
+.rosca::after{content:'';position:absolute;inset:34px;border-radius:50%;background:var(--surface)}
+.legenda{font-size:12.5px}.legenda i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
+.grafico-flex{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.assinaturas{display:flex;gap:32px;flex-wrap:wrap;margin-top:38px}
+.assinaturas div{flex:1;min-width:200px;text-align:center;border-top:1px solid var(--text);padding-top:6px}
+td.heat{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.atalhos{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.atividades{margin:6px 0;padding-left:18px}.atividades li{margin:4px 0}
 .rodape{font-size:12.5px;color:var(--muted);max-width:1180px;margin:0 auto;padding:0 18px 22px}
 #backdrop{display:none}
 @media(max-width:900px){
@@ -127,13 +137,19 @@ details{margin:10px 0}summary{font-weight:700;cursor:pointer;padding:8px 0}
 </div>
 </div>
 <div id="printArea"></div>
-<datalist id="dlForn"></datalist><datalist id="dlProd"></datalist>
+<datalist id="dlForn"></datalist><datalist id="dlProd"></datalist><datalist id="dlCodigos"></datalist><datalist id="dlObras"></datalist><datalist id="dlCategorias"></datalist><datalist id="dlUnidades"></datalist><datalist id="dlRamos"></datalist>
 <script>
 /*PURE-START*/
 const SUL_SUDESTE=['SP','RJ','MG','PR','RS','SC'];
 function calcTributos(o){
  const base=+o.valor+ +o.frete+ +o.seguro+ +o.desp;
  const ufO=(o.ufO||'').toUpperCase(),ufD=(o.ufD||'').toUpperCase();
+ if(o.servico==='Sim'){ /* serviço: sem ICMS/IPI/créditos de mercadoria */
+  const iss=base*(+o.iss||0)/100,irrfRet=base*(+o.irrf||0)/100,csllRet=base*(+o.csll||0)/100;
+  return{base,aliqOrigem:0,icms:0,icmsST:0,difal:0,tipoDifal:'Serviço: sem ICMS/IPI de mercadoria',
+   ipi:0,iss,irrfRet,csllRet,creditos:0,liquida:iss-irrfRet-csllRet,
+   cfop:ufO===ufD?'5.933':'6.933',temST:false};
+ }
  const aliqInt=+o.aliqInt/100,fcp=+o.fcp/100;
  const origemSulSudeste=['SP','RJ','MG','PR','RS','SC'].includes(ufO);const destinoNorteNordesteCentro=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','PA','PB','PE','PI','RN','RO','RR','SE','TO'].includes(ufD);
  const aliqOrigem=ufO===ufD?aliqInt:((origemSulSudeste&&destinoNorteNordesteCentro)?0.07:0.12);
@@ -145,15 +161,38 @@ function calcTributos(o){
  const credPis=o.regime==='Lucro Real'?base*+o.pis/100:0;
  const credCofins=o.regime==='Lucro Real'?base*+o.cofins/100:0;
  let difal=0,tipoDifal='Não aplicável';
- if(ufO!==ufD){
-   if(o.tipo==='Compra para Revenda'){if(o.regime==='Simples Nacional'){difal=Math.max(0,base*(aliqInt+fcp-aliqOrigem));tipoDifal=temST?'Antecipação total':'Antecipação parcial';}}
-   else{difal=Math.max(0,base*(aliqInt+fcp-aliqOrigem));tipoDifal='DIFAL uso/consumo/ativo';}
+ const difalCheio=Math.max(0,base*(aliqInt+fcp-aliqOrigem));
+ if(ufO!==ufD&&o.aplicarDifal!=='Não'){
+   if(o.aplicarDifal==='Sim'){difal=difalCheio;tipoDifal='DIFAL (aplicado manualmente)';}
+   else if(o.consumidorFinal==='Sim'||o.contribuinte==='Não'){difal=difalCheio;tipoDifal='DIFAL consumidor final (EC 87/2015)';}
+   else if(o.tipo==='Compra para Revenda'||o.tipo==='Compra de Matéria-Prima'){if(o.regime==='Simples Nacional'){difal=difalCheio;tipoDifal=temST?'Antecipação total':'Antecipação parcial';}}
+   else{difal=difalCheio;tipoDifal='DIFAL uso/consumo/ativo';}
  }
  const ipi=base*+o.ipi/100;
- const tributos=icms+icmsST+difal+ipi,creditos=credIcms+credPis+credCofins,liquida=tributos-creditos;
+ const iss=0,irrfRet=0,csllRet=0;
+ const tributos=icms+icmsST+difal+ipi+iss,creditos=credIcms+credPis+credCofins;
+ const liquida=tributos-creditos-irrfRet-csllRet;
  const cfop=o.tipo==='Compra para Revenda'?(ufO===ufD?(temST?'1.403':'1.102'):(temST?'2.403':'2.102')):(o.tipo.includes('Uso')?(ufO===ufD?'1.556':'2.556'):(o.tipo.includes('Matéria')?(ufO===ufD?'1.101':'2.101'):(ufO===ufD?'1.551':'2.551')));
- return{base,aliqOrigem,icms,icmsST,difal,tipoDifal,ipi,creditos,liquida,cfop,temST};
+ return{base,aliqOrigem,icms,icmsST,difal,tipoDifal,ipi,iss,irrfRet,csllRet,creditos,liquida,cfop,temST};
 }
+/* Status exatamente como na planilha do Jondson. Status antigos do sistema
+   (Aprovado/Comprado/Recebido/Cancelado) são convertidos sem perda. */
+const STATUS_PLANILHA=['Comprar','Em cotação','Em processo','Finalizado','Não aprovado'];
+const STATUS_ANTIGOS={'Aprovado':'Em processo','Comprado':'Em processo','Recebido':'Finalizado','Cancelado':'Não aprovado'};
+function normalizarStatus(s){
+ const t=String(s||'').trim();
+ if(STATUS_PLANILHA.includes(t))return t;
+ if(STATUS_ANTIGOS[t])return STATUS_ANTIGOS[t];
+ const n=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ if(/nao aprovado|cancel/.test(n))return'Não aprovado';
+ if(/finaliz|recebid|entregue/.test(n))return'Finalizado';
+ if(/processo|aprovado|comprado/.test(n))return'Em processo';
+ if(/cot/.test(n))return'Em cotação';
+ return'Comprar';
+}
+/* Válido igual à planilha: data + valor final > 0 + Em processo/Finalizado.
+   Só válido entra em gasto, histórico, pagamento e vencimento. */
+function pedidoValido(p){return!!(p&&p.dataPedido&&decidirPedido(p).valorFinal>0&&['Em processo','Finalizado'].includes(p.status))}
 function cotacoesValidas(p){return(p.cotacoes||[]).filter(c=>c&&c.fornecedor&&+c.valor>0)}
 function decidirPedido(p){
  const qtd=+p.qtd||0;
@@ -175,18 +214,30 @@ function decidirPedido(p){
 function diasEntre(a,b){if(!a||!b)return null;return Math.round((new Date(b+'T00:00')-new Date(a+'T00:00'))/864e5)}
 function addDias(data,n){if(!data)return'';const d=new Date(data+'T00:00');d.setDate(d.getDate()+(+n||0));return d.toISOString().slice(0,10)}
 function situacaoEntrega(p,hoje){
- if(p.status==='Cancelado')return'Cancelado';
- if(p.dataReal)return(p.dataPrevista&&p.dataReal>p.dataPrevista)?'Recebido com atraso':'Recebido';
- if(p.dataPrevista&&p.dataPrevista<hoje&&['Aprovado','Comprado'].includes(p.status))return'Atrasado';
- if(p.dataPrevista)return'No prazo';
- return'Sem previsão';
+ if(!['Em processo','Finalizado'].includes(p.status))return'—';
+ if(p.dataReal){
+   if(!p.dataPrevista)return'Entregue';
+   return p.dataReal<=p.dataPrevista?'Entregue no prazo':'Entregue com atraso';
+ }
+ if(!p.dataPrevista)return'Sem prazo';
+ return hoje>p.dataPrevista?'Atrasado':'A entregar';
 }
-function vencimentoPedido(p){const base=p.dataReal||p.dataPrevista||p.dataPedido;return base?addDias(base,+p.prazoPgto||0):''}
+function diasAtraso(p,hoje){
+ const sit=situacaoEntrega(p,hoje);
+ if(sit==='Atrasado')return diasEntre(p.dataPrevista,hoje)||0;
+ if(sit==='Entregue com atraso')return diasEntre(p.dataPrevista,p.dataReal)||0;
+ return 0;
+}
+function vencimentoPedido(p){
+ if(!pedidoValido(p))return'';
+ const base=p.dataReal||p.dataPrevista;
+ return base?addDias(base,+p.prazoPgto||0):'';
+}
 function comprasDoProduto(pedidos,nome){
- return pedidos.filter(p=>p.produto===nome&&decidirPedido(p).valorFinal>0&&!['Cancelado','Comprar','Em cotação'].includes(p.status))
+ return pedidos.filter(p=>p.produto===nome&&pedidoValido(p))
   .sort((a,b)=>(a.dataPedido||'').localeCompare(b.dataPedido||''));
 }
-function statsProduto(pedidos,prod,hoje,alertaAlta){
+function statsProduto(pedidos,prod,hoje,alertaAlta,antecedencia){
  const compras=comprasDoProduto(pedidos,prod.descricao);
  const precos=compras.map(p=>decidirPedido(p).valorFinal);
  const qtdTotal=compras.reduce((s,p)=>s+(+p.qtd||0),0);
@@ -203,42 +254,54 @@ function statsProduto(pedidos,prod,hoje,alertaAlta){
  }
  const v3=variacao(3),v6=variacao(6),v12=variacao(12);
  const maiorVar=Math.max(...[v3,v6,v12].filter(v=>v!==null),-Infinity);
+ const primeira=compras[0]||null;
  let periodicidade=null;
- if(compras.length>=2){let soma=0,n=0;for(let i=1;i<compras.length;i++){const d=diasEntre(compras[i-1].dataPedido,compras[i].dataPedido);if(d>0){soma+=d;n++;}}if(n)periodicidade=Math.round(soma/n);}
+ if(compras.length>=2&&primeira.dataPedido!==ultima.dataPedido)
+   periodicidade=Math.round(diasEntre(primeira.dataPedido,ultima.dataPedido)/(compras.length-1));
  const proxima=(ultima&&periodicidade)?addDias(ultima.dataPedido,periodicidade):'';
  const diasPara=proxima?diasEntre(hoje,proxima):null;
- const emAberto=pedidos.some(p=>p.produto===prod.descricao&&['Comprar','Em cotação'].includes(p.status));
- let situacao='Sem histórico',recomendacao='Cadastrar primeira compra';
- if(ultima){
-   if(emAberto){situacao='Em aberto';recomendacao='Já tem pedido em aberto';}
-   else if(diasPara!==null&&diasPara<0){situacao='ATRASADO';recomendacao='Comprar agora';}
-   else if(diasPara!==null&&diasPara<=7){situacao='Comprar em breve';recomendacao='Pedir cotações';}
-   else{situacao='Em dia';recomendacao='Aguardar';}
- }
+ const emAberto=pedidos.filter(p=>(p.produto===prod.descricao||(prod.codigo&&String(p.codigo)===String(prod.codigo)))
+   &&['Comprar','Em cotação','Em processo'].includes(p.status)).length;
+ const ant=antecedencia===undefined||antecedencia===null?7:+antecedencia;
+ let situacao,recomendacao='';
+ if(emAberto>0)situacao='Pedido em andamento';
+ else if(!compras.length)situacao='Sem histórico';
+ else if(diasPara===null)situacao='Histórico insuficiente';
+ else if(diasPara<0)situacao='ATRASADO';
+ else if(diasPara<=ant)situacao='Comprar em breve';
+ else situacao='No prazo';
  const tendencia=maiorVar===-Infinity?'—':(maiorVar>=alertaAlta?'▲ Alta':(maiorVar<=-alertaAlta?'▼ Baixa':'→ Estável'));
+ if(situacao==='ATRASADO')recomendacao=tendencia==='▲ Alta'?'Comprar já – preço em alta':'Comprar já';
+ else if(situacao==='Comprar em breve')recomendacao=tendencia==='▲ Alta'?'Antecipar compra – preço em alta':'Programar compra';
+ else if(situacao==='No prazo'&&tendencia==='▲ Alta')recomendacao='Preço em alta – avaliar estoque';
+ else if(situacao==='Pedido em andamento')recomendacao='Acompanhar entrega';
+ else if(situacao==='Sem histórico')recomendacao='Cadastrar primeira compra';
+ const varTotal=(compras.length>=2&&primeira.dataPedido!==ultima.dataPedido&&decidirPedido(primeira).valorFinal)
+   ?ultimoPreco/decidirPedido(primeira).valorFinal-1:null;
  return{compras:compras.length,qtdTotal,gasto,precoMedio:qtdTotal?compras.reduce((s,p)=>s+decidirPedido(p).valorFinal*(+p.qtd||0),0)/qtdTotal:0,
   menor:precos.length?Math.min(...precos):0,maior:precos.length?Math.max(...precos):0,
   ultima,ultimoPreco,ultimoFornecedor:ultima?decidirPedido(ultima).fornFinal:'',
-  v3,v6,v12,tendencia,periodicidade,qtdMedia:compras.length?qtdTotal/compras.length:0,
+  v3,v6,v12,varTotal,varRef:maiorVar===-Infinity?null:maiorVar,tendencia,periodicidade,
+  primeira,emAberto,qtdMedia:compras.length?qtdTotal/compras.length:0,
   proxima,diasPara,situacao,recomendacao,valorEstimado:ultimoPreco*(compras.length?qtdTotal/compras.length:0),historico:compras};
 }
 function statsFornecedor(pedidos,nome,hoje,classeA,classeB){
- let cot=0,vitorias=0,gasto=0,saving=0,entregas=0,noPrazo=0,atrasoSoma=0,atrasos=0,nPed=0,ultima='';
+ let cot=0,vitorias=0,gasto=0,saving=0,entregas=0,noPrazo=0,atrasoSoma=0,nPed=0,ultima='';
  for(const p of pedidos){
-   if(p.status==='Cancelado')continue;
    const d=decidirPedido(p);
-   if(cotacoesValidas(p).some(c=>c.fornecedor===nome))cot++;
-   if(d.fornFinal===nome&&d.valorFinal>0&&!['Comprar','Em cotação'].includes(p.status)){
-     if(cotacoesValidas(p).some(c=>c.fornecedor===nome))vitorias++;nPed++;gasto+=d.total;saving+=d.saving;
+   if(p.status!=='Não aprovado'&&cotacoesValidas(p).some(c=>c.fornecedor===nome))cot++;
+   if(pedidoValido(p)&&d.fornFinal===nome)vitorias++;
+   if(d.fornFinal===nome&&pedidoValido(p)){
+     nPed++;gasto+=d.total;saving+=d.saving;
      if(p.dataPedido>ultima)ultima=p.dataPedido;
-     if(p.dataReal){entregas++;const at=p.dataPrevista?diasEntre(p.dataPrevista,p.dataReal):0;
-       if(at<=0)noPrazo++;else{atrasoSoma+=at;atrasos++;}}
+     if(p.dataReal){entregas++;atrasoSoma+=diasAtraso(p,hoje);
+       if(situacaoEntrega(p,hoje)==='Entregue no prazo')noPrazo++;}
    }
  }
  const pontualidade=entregas?noPrazo/entregas:null;
  const classe=pontualidade===null?'—':(pontualidade>=classeA?'A':(pontualidade>=classeB?'B':'C'));
  return{pedidos:nPed,gasto,cotacoes:cot,vitorias,taxaVitoria:cot?vitorias/cot:0,saving,entregas,
-  pontualidade,atrasoMedio:atrasos?atrasoSoma/atrasos:0,classe,ultima};
+  pontualidade,atrasoMedio:entregas?atrasoSoma/entregas:0,classe,ultima};
 }
 function norm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function parseNumero(v){
@@ -658,7 +721,9 @@ function mesclarDBs(local,remoto,agora,base){
    motivo:'Alterado nos dois aparelhos; mantida a alteração mais recente.'});
   return remotoVence?{valor:JSON.parse(JSON.stringify(valR)),ts:tsR}:{valor:valL,ts:Math.max(tsL,tsR)};
  }
- const cfgPadrao={empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40};
+ const cfgPadrao={empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40,listas:{obras:[],categorias:['Fixação','Aço','Cimento e Argamassa','Hidráulica','Elétrica','Madeira','Acabamento','Ferramentas','EPI'],
+ unidades:['un','kg','sc','br','m','m²','m³','cx','pç','l'],
+ ramos:['Atacado','Varejo','Indústria Metal Mecânica','Logística e Supply Chain','Transporte Rodoviário','Materiais de Construção','Elétrica','Hidráulica','Papelaria']},dataReferencia:''};
  const cfgEhPadrao=jsonCanonico({...cfgPadrao,...((local&&local.config)||{})})===jsonCanonico(cfgPadrao);
  const rCfg=mesclarBloco(local&&local.config,remoto&&remoto.config,+(local&&local._configTs)||0,+(remoto&&remoto._configTs)||0,base?base.config:undefined,'config','Configurações/empresa',cfgEhPadrao);
  if(rCfg.valor!==undefined)out.config=rCfg.valor;out._configTs=rCfg.ts;
@@ -689,22 +754,31 @@ const $=id=>document.getElementById(id);
 const brl=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const pct=v=>v===null||v===undefined?'—':(v*100).toFixed(1).replace('.',',')+'%';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const hojeReal=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const hoje=()=>{const r=(typeof DB!=='undefined'&&DB&&DB.config)?DB.config.dataReferencia:'';return /^\d{4}-\d{2}-\d{2}$/.test(r||'')?r:hojeReal()};
 const fmtData=d=>d?d.split('-').reverse().join('/'):'—';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const STATUS=['Comprar','Em cotação','Aprovado','Comprado','Recebido','Cancelado'];
+const STATUS=STATUS_PLANILHA;
 let DB;
 function padrao(){return{produtos:[],fornecedores:[],pedidos:[],contratos:[],
- config:{empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40}}}
+ config:{empresa:'',cnpj:'',endereco:'',comprador:'',contato:'',alertaAlta:5,antecedencia:7,classeA:90,classeB:70,ufDestino:'BA',regime:'Lucro Real',stPadrao:'Não',mvaPadrao:40,listas:{obras:[],categorias:['Fixação','Aço','Cimento e Argamassa','Hidráulica','Elétrica','Madeira','Acabamento','Ferramentas','EPI'],
+ unidades:['un','kg','sc','br','m','m²','m³','cx','pç','l'],
+ ramos:['Atacado','Varejo','Indústria Metal Mecânica','Logística e Supply Chain','Transporte Rodoviário','Materiais de Construção','Elétrica','Hidráulica','Papelaria']},dataReferencia:''}}}
 function sanitizarDB(){
  for(const col of['produtos','fornecedores','pedidos','contratos'])for(const x of DB[col]||[])
   x.id=String(x.id||'').replace(/[^A-Za-z0-9_-]/g,'')||uid();
- for(const p of DB.pedidos||[]){p.qtd=+p.qtd||0;p.frete=+p.frete||0;p.negociado=+p.negociado||0;
+ for(const p of DB.pedidos||[]){p.status=normalizarStatus(p.status);
+  p.qtd=+p.qtd||0;p.frete=+p.frete||0;p.negociado=+p.negociado||0;
   p.prazoPgto=+p.prazoPgto||0;p.prazoEntrega=+p.prazoEntrega||0;
   for(const c of p.cotacoes||[]){c.valor=+c.valor||0;c.frete=+c.frete||0}}
  for(const c of DB.contratos||[]){c.valor=+c.valor||0;c.consumido=+c.consumido||0}
  const cfg=DB.config||(DB.config={});
  for(const k of['alertaAlta','antecedencia','classeA','classeB','mvaPadrao'])cfg[k]=+cfg[k]||0;
+ const listasPadrao=padrao().config.listas;
+ cfg.listas=cfg.listas||{};
+ for(const k of['obras','categorias','unidades','ramos'])
+  cfg.listas[k]=Array.isArray(cfg.listas[k])?cfg.listas[k].map(x=>String(x).trim()).filter(Boolean):[...listasPadrao[k]];
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(cfg.dataReferencia||''))cfg.dataReferencia='';
  if(DB.baseTributos)for(const uf in DB.baseTributos)DB.baseTributos[uf]=+DB.baseTributos[uf]||0;
 }
 function carregar(){
@@ -722,13 +796,21 @@ function carregar(){
 function salvarLocal(){try{localStorage.setItem('comprasV2',JSON.stringify(DB))}catch(e){alert('⚠️ Não consegui salvar: memória do aparelho cheia para o sistema. Faça backup em Dados e apague registros antigos.')}atualizarDatalists()}
 function salvar(){rastrearMudancas();salvarLocal();agendarSync()}
 function atualizarDatalists(){
- $('dlForn').innerHTML=DB.fornecedores.map(f=>`<option value="${esc(f.empresa)}">`).join('');
- $('dlProd').innerHTML=DB.produtos.map(p=>`<option value="${esc(p.descricao)}">`).join('');
+ const opcoes=vals=>[...new Set(vals.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'pt-BR'))
+  .map(v=>`<option value="${esc(v)}">`).join('');
+ const L=(DB.config&&DB.config.listas)||{};
+ $('dlForn').innerHTML=opcoes(DB.fornecedores.map(f=>f.empresa));
+ $('dlProd').innerHTML=opcoes(DB.produtos.map(p=>p.descricao));
+ $('dlCodigos').innerHTML=opcoes(DB.produtos.map(p=>p.codigo));
+ $('dlObras').innerHTML=opcoes([...(L.obras||[]),...DB.pedidos.map(p=>p.obra)]);
+ $('dlCategorias').innerHTML=opcoes([...(L.categorias||[]),...DB.produtos.map(p=>p.categoria),...DB.pedidos.map(p=>p.categoria)]);
+ $('dlUnidades').innerHTML=opcoes([...(L.unidades||[]),...DB.produtos.map(p=>p.unidade),...DB.pedidos.map(p=>p.un)]);
+ $('dlRamos').innerHTML=opcoes([...(L.ramos||[]),...DB.fornecedores.map(f=>f.ramo)]);
 }
-let tela='inicio',filtroAno=new Date().getFullYear(),filtroObra='Todas',editId=null,fichaProduto='',relPedido='';
+let tela='inicio',filtroAno=new Date().getFullYear(),filtroObra='Todas',editId=null,fichaProduto='',relPedido='',formAberto=false,painelFornecedor='';
 const TELAS=[['inicio','📊 Início'],['agenda','📆 Agenda'],['pedidos','🛒 Pedidos'],['produtos','📦 Produtos'],['precos','📈 Preços'],['fornecedores','🚚 Fornecedores'],['mapa','⚖️ Mapa Cotações'],['tributos','🧮 Tributos'],['contratos','📄 Contratos'],['relatorio','🧾 Relatório'],['mensagens','✉️ Mensagens'],['ia','🤖 IA Cotações'],['dados','⚙️ Dados']];
 const NAV_GRUPOS=[['Visão geral',['inicio','agenda']],['Operação',['pedidos','produtos','precos','fornecedores','mapa']],['Financeiro e fiscal',['tributos','contratos','relatorio']],['Ferramentas',['mensagens','ia','dados']]];
-function ir(t){tela=t;editId=null;document.body.classList.remove('menu-aberto');const bm=$('btnMenu');if(bm)bm.setAttribute('aria-expanded','false');render();window.scrollTo(0,0)}
+function ir(t){tela=t;editId=null;formAberto=false;document.body.classList.remove('menu-aberto');const bm=$('btnMenu');if(bm)bm.setAttribute('aria-expanded','false');render();window.scrollTo(0,0)}
 function alternarTema(){const atual=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=atual;try{localStorage.setItem('comprasTema',atual)}catch(e){}}
 function render(){
  const mapaTelas=Object.fromEntries(TELAS);
@@ -736,24 +818,40 @@ function render(){
  const tt=$('tituloTela');if(tt)tt.textContent=(mapaTelas[tela]||'').replace(/^\S+\s/,'');
  if(typeof atualizarBarraSync==='function')atualizarBarraSync();
  const fn={inicio:vInicio,agenda:vAgenda,pedidos:vPedidos,produtos:vProdutos,precos:vPrecos,fornecedores:vFornecedores,mapa:vMapa,tributos:vTributos,contratos:vContratos,relatorio:vRelatorio,mensagens:vMensagens,ia:vIA,dados:vDados}[tela];
- $('app').innerHTML=fn();
+ const avisoRef=DB.config.dataReferencia?`<p class="warn">📅 Você está simulando a data <b>${fmtData(DB.config.dataReferencia)}</b> (data de referência da planilha). Agenda, atrasos e vencimentos usam esse dia. <button class="small sec" onclick="limparDataReferencia()">Voltar para hoje</button></p>`:'';
+ $('app').innerHTML=avisoRef+fn();
  if(tela==='tributos')calcularTributos();
  if(tela==='pedidos')previewDecisao();
 }
-function obras(){return['Todas',...new Set(DB.pedidos.map(p=>p.obra).filter(Boolean))]}
+function obras(){return['Todas',...new Set([...(((DB.config||{}).listas||{}).obras||[]),...DB.pedidos.map(p=>p.obra)].filter(Boolean))]}
+function novoRegistro(t){tela=t;editId=null;formAberto=true;document.body.classList.remove('menu-aberto');render();window.scrollTo(0,0)}
+function limparDataReferencia(){DB.config.dataReferencia='';salvar();render()}
 function pedidosFiltrados(){return DB.pedidos.filter(p=>(!filtroAno||(p.dataPedido||'').startsWith(String(filtroAno)))&&(filtroObra==='Todas'||p.obra===filtroObra))}
-function badge(txt){const c=/Atrasado|ATRASADO|Vencido/.test(txt)?'red':/breve|Em cotação|Comprar|No prazo|aberto/.test(txt)?'yellow':/Recebido|Em dia|green/.test(txt)?'green':'';
+function badge(txt){const c=/Atrasado|ATRASADO|Vencido|Não aprovado/.test(txt)?'red':/breve|Em cotação|Comprar|Em processo|A entregar|andamento|com atraso/.test(txt)?'yellow':/Entregue no prazo|Finalizado|No prazo/.test(txt)?'green':'';
  return `<span class="badge ${c}">${esc(txt)}</span>`}
+function barrasRotulo(itens,formato){
+ const max=Math.max(...itens.map(x=>Math.abs(x[1])),1);
+ return itens.length?itens.map(([k,v])=>`<div class="bar-row rotulo"><span>${esc(k)}</span><div class="bar-bg"><div class="bar" style="width:${Math.round(Math.abs(v)/max*100)}%"></div></div><span>${formato(v)}</span></div>`).join(''):'<small>Sem dados no período.</small>';
+}
+function rosca(itens,formato){
+ const cores=['#4f46e5','#9333ea','#0284c7','#c026d3','#059669','#d97706','#dc2626','#64748b'];
+ const total=itens.reduce((a,x)=>a+Math.max(0,x[1]),0);
+ if(!total)return'<small>Sem dados no período.</small>';
+ let acc=0;const partes=itens.map(([k,v],i)=>{const ini=acc/total*360;acc+=Math.max(0,v);const fim=acc/total*360;
+  return `${cores[i%cores.length]} ${ini.toFixed(1)}deg ${fim.toFixed(1)}deg`});
+ return `<div class="grafico-flex"><div class="rosca" style="background:conic-gradient(${partes.join(',')})"></div>
+ <div class="legenda">${itens.map(([k,v],i)=>`<div><i style="background:${cores[i%cores.length]}"></i>${esc(k)} — <b>${formato(v)}</b> (${pct(v/total)})</div>`).join('')}</div></div>`;
+}
 function vInicio(){
- const h=hoje(),pf=pedidosFiltrados().filter(p=>p.status!=='Cancelado');
- const comprados=pf.filter(p=>decidirPedido(p).valorFinal>0&&!['Comprar','Em cotação'].includes(p.status));
+ const h=hoje();
+ const comprados=pedidosFiltrados().filter(pedidoValido);
  const gasto=comprados.reduce((s,p)=>s+decidirPedido(p).total,0);
  const saving=comprados.reduce((s,p)=>s+decidirPedido(p).saving,0);
  const atrasadas=DB.pedidos.filter(p=>situacaoEntrega(p,h)==='Atrasado').length;
- const aComprar=DB.produtos.map(pr=>statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100))
-   .filter(s=>['ATRASADO','Comprar em breve'].includes(s.situacao)).length;
- const alta=DB.produtos.map(pr=>statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100)).filter(s=>s.tendencia==='▲ Alta').length;
- const naoPagos=DB.pedidos.filter(p=>p.status!=='Cancelado'&&decidirPedido(p).valorFinal>0&&!['Comprar','Em cotação'].includes(p.status)&&!p.pago); // saldo é geral, sem filtro
+ const statsProd=DB.produtos.map(pr=>({pr,s:statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100,DB.config.antecedencia)}));
+ const aComprar=statsProd.filter(x=>['ATRASADO','Comprar em breve'].includes(x.s.situacao)).length;
+ const alta=statsProd.filter(x=>x.s.tendencia==='▲ Alta').length;
+ const naoPagos=DB.pedidos.filter(p=>pedidoValido(p)&&!p.pago); // saldo é geral, sem filtro
  const aPagar=naoPagos.reduce((s,p)=>s+decidirPedido(p).total,0);
  const venc7=naoPagos.filter(p=>{const v=vencimentoPedido(p);return v&&v>=h&&v<=addDias(h,7)}).reduce((s,p)=>s+decidirPedido(p).total,0);
  const vencido=naoPagos.filter(p=>vencimentoPedido(p)&&vencimentoPedido(p)<h).reduce((s,p)=>s+decidirPedido(p).total,0);
@@ -762,61 +860,111 @@ function vInicio(){
  const fornAtivos=new Set(comprados.map(p=>decidirPedido(p).fornFinal).filter(Boolean)).size;
  const anos=[...new Set(DB.pedidos.map(p=>(p.dataPedido||'').slice(0,4)).filter(Boolean))].sort().reverse();
  if(!anos.includes(String(filtroAno)))anos.unshift(String(filtroAno));
- // gasto mensal
- const meses=Array(12).fill(0);
- comprados.forEach(p=>{const m=+((p.dataPedido||'').slice(5,7))-1;if(m>=0)meses[m]+=decidirPedido(p).total});
- const maxMes=Math.max(...meses,1),nomesMes=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
- const top=(chave)=>{const m={};comprados.forEach(p=>{const k=chave(p);if(k)m[k]=(m[k]||0)+decidirPedido(p).total});
-   return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,5)};
- const topProd=top(p=>p.produto),topForn=top(p=>decidirPedido(p).fornFinal);
- const card=(t,v,s,cls='')=>`<div class="card ${cls}"><span>${t}</span><b>${v}</b><span>${s}</span></div>`;
+ const mesesGasto=Array(12).fill(0),mesesSaving=Array(12).fill(0);
+ comprados.forEach(p=>{const m=+((p.dataPedido||'').slice(5,7))-1;
+  if(m>=0){mesesGasto[m]+=decidirPedido(p).total;mesesSaving[m]+=decidirPedido(p).saving}});
+ const nomesMes=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+ const agrupar=(chave,limite)=>{const m={};comprados.forEach(p=>{const k=chave(p);if(k)m[k]=(m[k]||0)+decidirPedido(p).total});
+   return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,limite)};
+ const topProd=agrupar(p=>p.produto,10),topForn=agrupar(p=>decidirPedido(p).fornFinal,8);
+ const gastoCategoria=agrupar(p=>p.categoria||'Sem categoria',8);
+ const gastoObra=agrupar(p=>p.obra||'Sem obra',10);
+ const sitEntregas={};comprados.forEach(p=>{const k=situacaoEntrega(p,h);sitEntregas[k]=(sitEntregas[k]||0)+1});
+ const porNCot=[0,1,2,3,4,5].map(n=>[n===0?'Sem cotação':n+(n===1?' cotação':' cotações'),
+   comprados.filter(p=>decidirPedido(p).nCot===n).length]);
+ const maioresAltas=statsProd.filter(x=>x.s.varRef!==null&&x.s.varRef>0)
+   .sort((a,b)=>b.s.varRef-a.s.varRef).slice(0,10);
+ const proximas=statsProd.filter(x=>['ATRASADO','Comprar em breve'].includes(x.s.situacao))
+   .sort((a,b)=>(a.s.diasPara??9999)-(b.s.diasPara??9999)).slice(0,10);
+ const ultimos=[...DB.pedidos].sort((a,b)=>((b.dataPedido||'')+(b._ts||0)).localeCompare((a.dataPedido||'')+(a._ts||0))).slice(0,5);
+ const card=(t,v,sub,cls='')=>`<div class="card ${cls}"><span>${t}</span><b>${v}</b><span>${sub}</span></div>`;
+ const tabelaTop=(itens)=>itens.length?`<table><tr><th>#</th><th>Nome</th><th>Gasto</th><th>% do total</th></tr>${itens.map(([k,v],i)=>`<tr><td>${i+1}</td><td>${esc(k)}</td><td>${brl(v)}</td><td>${pct(gasto?v/gasto:0)}</td></tr>`).join('')}</table>`:'<small>Sem compras no período.</small>';
  return `<section><h2>📊 Painel de controle de compras</h2>
  <div class="grid"><label>Ano<select onchange="filtroAno=+this.value;render()">${anos.map(a=>`<option ${+a===filtroAno?'selected':''}>${a}</option>`).join('')}</select></label>
  <label>Obra / centro de custo<select onchange="filtroObra=this.value;render()">${obras().map(o=>`<option ${o===filtroObra?'selected':''}>${esc(o)}</option>`).join('')}</select></label></div>
  ${DB.pedidos.length?'':'<p class="ok">Sistema novo, sem dados ainda. Comece em <b>Dados → Importar planilha</b> para trazer produtos, fornecedores e pedidos da sua planilha oficial, ou cadastre direto em Pedidos. Em Dados também há um exemplo para testar.</p>'}
+ <h3>⚡ Atalhos rápidos</h3>
+ <div class="atalhos"><button onclick="novoRegistro('pedidos')">📝 Novo pedido</button>
+ <button class="sec" onclick="novoRegistro('produtos')">📦 Novo produto</button>
+ <button class="sec" onclick="novoRegistro('fornecedores')">🚚 Novo fornecedor</button>
+ <button class="sec" onclick="ir('ia')">🤖 Ler cotação (PDF/foto)</button></div>
+ <h3>🕘 Atividades recentes</h3>
+ ${ultimos.length?`<ul class="atividades">
+  <li>Último pedido: <b>${esc(ultimos[0].numero||'s/nº')}</b> — ${esc(ultimos[0].produto)} (${fmtData(ultimos[0].dataPedido)}, ${esc(ultimos[0].status)})</li>
+  <li>Compras válidas no período: <b>${comprados.length}</b> item(ns), gasto de <b>${brl(gasto)}</b></li>
+  <li>Agenda: <b>${statsProd.filter(x=>x.s.situacao==='ATRASADO').length}</b> produto(s) atrasado(s) para comprar</li>
+  <li>Entregas: <b>${atrasadas}</b> atrasada(s)</li>
+  <li>Pagamentos: <b>${brl(aPagar)}</b> a pagar${vencido?' · <b>'+brl(vencido)+'</b> vencido':''}</li>
+ </ul>`:'<p><small>Nenhuma atividade ainda.</small></p>'}
  <h3>Resumo do ano</h3><div class="cards">
  ${card('GASTO NO ANO',brl(gasto),comprados.length+' item(ns) comprado(s)')}
  ${card('SAVING NO ANO',brl(saving),'economia sobre a média das cotações')}
  ${card('SAVING %',pct(gasto+saving?saving/(gasto+saving):0),'sobre gasto + saving')}
  ${card('ITENS COMPRADOS',comprados.length,'linhas em processo/finalizadas')}</div>
  <h3>Precisa de atenção</h3><div class="cards">
- ${card('PEDIDOS EM ANDAMENTO',DB.pedidos.filter(p=>['Comprar','Em cotação'].includes(p.status)).length,'a comprar / em cotação')}
+ ${card('PEDIDOS EM ANDAMENTO',DB.pedidos.filter(p=>['Comprar','Em cotação','Em processo'].includes(p.status)).length,'a comprar / em cotação / em processo')}
  ${card('ENTREGAS ATRASADAS',atrasadas,'prazo vencido e não recebido',atrasadas?'alert':'')}
  ${card('PRODUTOS A COMPRAR',aComprar,'atrasados ou vencendo em breve',aComprar?'warnc':'')}
  ${card('PREÇOS EM ALTA',alta,'variação ≥ '+DB.config.alertaAlta+'%',alta?'warnc':'')}</div>
  <h3>Pagamentos a fornecedores</h3><div class="cards">
- ${card('A PAGAR (SALDO)',brl(aPagar),'não pagos, com frete')}
+ ${card('A PAGAR (SALDO)',brl(aPagar),'em processo/finalizados não pagos, com frete')}
  ${card('VENCENDO EM 7 DIAS',brl(venc7),'vencimento = entrega + prazo',venc7?'warnc':'')}
  ${card('VENCIDO',brl(vencido),'passou do vencimento e não pagou',vencido?'alert':'')}
  ${card('PAGO NO ANO',brl(pagoAno),'ano/obra selecionados · saldo a pagar é geral')}</div>
  <h3>Cotações e negociação</h3><div class="cards">
  ${card('COTAÇÕES RECEBIDAS',nCot,'nos itens comprados')}
- ${card('MÉDIA / ITEM',comprados.length?(nCot/comprados.length).toFixed(1).replace('.',','):'0','cotações por item')}
- ${card('ITENS COM 3+ COTAÇÕES',comprados.filter(p=>decidirPedido(p).nCot>=3).length,'boa concorrência')}
+ ${card('MÉDIA / ITEM',comprados.length?(nCot/comprados.length).toFixed(1).replace('.',','):'0','cotações por item (máx. 5)')}
+ ${card('ITENS COM 3+ COTAÇÕES',comprados.filter(p=>decidirPedido(p).nCot>=3).length,'boa prática: no mínimo 3 cotações')}
  ${card('FORNECEDORES ATIVOS',fornAtivos,'com compra no período')}</div>
- <h3>Gasto mês a mês (${filtroAno})</h3>
- ${meses.map((v,i)=>`<div class="bar-row"><span>${nomesMes[i]}</span><div class="bar-bg"><div class="bar" style="width:${Math.round(v/maxMes*100)}%"></div></div><span>${brl(v)}</span></div>`).join('')}
- <div class="grid"><div><h3>Top produtos (gasto)</h3>${topProd.length?`<table>${topProd.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join('')}</table>`:'<small>Sem compras no período.</small>'}</div>
- <div><h3>Top fornecedores (gasto)</h3>${topForn.length?`<table>${topForn.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join('')}</table>`:'<small>Sem compras no período.</small>'}</div></div>
+ <h3>📊 Análise gráfica (${filtroAno}${filtroObra!=='Todas'?' · '+esc(filtroObra):''})</h3>
+ <div class="grid">
+ <div><h4>Gasto mês a mês</h4>${barrasRotulo(nomesMes.map((m,i)=>[m,mesesGasto[i]]),brl)}</div>
+ <div><h4>Saving mês a mês</h4>${barrasRotulo(nomesMes.map((m,i)=>[m,mesesSaving[i]]),brl)}</div>
+ <div><h4>Top 8 fornecedores por gasto</h4>${barrasRotulo(topForn,v=>brl(v)+' · '+pct(gasto?v/gasto:0))}</div>
+ <div><h4>Itens comprados por nº de cotações</h4>${barrasRotulo(porNCot,v=>v+' item(ns)')}</div>
+ <div><h4>Gasto por categoria</h4>${rosca(gastoCategoria,brl)}</div>
+ <div><h4>Situação das entregas</h4>${rosca(Object.entries(sitEntregas).sort((a,b)=>b[1]-a[1]),v=>v+' item(ns)')}</div>
+ </div>
+ <div class="grid">
+ <div><h3>Maiores altas de preço</h3>${maioresAltas.length?`<div class="scroll"><table><tr><th>#</th><th>Produto</th><th>Variação</th><th>Último preço</th></tr>${maioresAltas.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.pr.descricao)}</td><td>${pct(x.s.varRef)}</td><td>${brl(x.s.ultimoPreco)}</td></tr>`).join('')}</table></div>`:'<small>Sem alta registrada.</small>'}</div>
+ <div><h3>Próximas compras</h3>${proximas.length?`<div class="scroll"><table><tr><th>#</th><th>Produto</th><th>Dias</th><th>Situação</th></tr>${proximas.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.pr.descricao)}</td><td>${x.s.diasPara}</td><td>${badge(x.s.situacao)}</td></tr>`).join('')}</table></div>`:'<small>Nada vencendo agora. Veja a Agenda.</small>'}</div>
+ <div><h3>Top produtos por gasto</h3><div class="scroll">${tabelaTop(topProd)}</div></div>
+ <div><h3>Gasto por obra</h3><div class="scroll">${tabelaTop(gastoObra)}</div></div>
+ </div>
  </section>`;
 }
 function vAgenda(){
  const h=hoje(),ant=+DB.config.antecedencia||7;
+ const statsProd=DB.produtos.map(pr=>({pr,s:statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100,ant)}));
+ const atrasados=statsProd.filter(x=>x.s.situacao==='ATRASADO');
+ const emBreve=statsProd.filter(x=>x.s.situacao==='Comprar em breve');
+ const emAlta=statsProd.filter(x=>x.s.tendencia==='▲ Alta');
+ const valorEstimado=[...atrasados,...emBreve].reduce((a,x)=>a+(x.s.valorEstimado||0),0);
  const itens=[];
- for(const pr of DB.produtos){const s=statsProduto(DB.pedidos,pr,h,DB.config.alertaAlta/100);
-   if(s.proxima&&s.situacao!=='Em aberto')itens.push({data:s.proxima,titulo:pr.descricao,tipo:'Produto',detalhe:`${s.situacao} · qtd média ${s.qtdMedia?s.qtdMedia.toFixed(0):'—'} ${esc(pr.unidade||'')} · estimado ${brl(s.valorEstimado)} · último: ${esc(s.ultimoFornecedor||'—')}`,dias:s.diasPara});}
+ for(const {pr,s:st} of statsProd){
+   if(['ATRASADO','Comprar em breve'].includes(st.situacao))
+     itens.push({data:st.proxima,titulo:pr.descricao,tipo:'Produto',codigo:pr.codigo||'—',
+      tendencia:st.tendencia,recomendacao:st.recomendacao,
+      detalhe:`${st.situacao} · qtd sugerida ${st.qtdMedia?st.qtdMedia.toFixed(0):'—'} ${esc(pr.unidade||'')} · último preço ${brl(st.ultimoPreco)} · estimado ${brl(st.valorEstimado)} · último fornecedor: ${esc(st.ultimoFornecedor||'—')}`,
+      dias:st.diasPara});}
  for(const p of DB.pedidos){
-   if(['Comprar','Em cotação'].includes(p.status))itens.push({data:p.dataPrevista||p.dataPedido,titulo:`Pedido ${p.numero||''} — ${p.produto}`,tipo:p.status,detalhe:`${p.qtd} ${esc(p.un||'')} · ${decidirPedido(p).nCot} cotação(ões)`,dias:p.dataPrevista?diasEntre(h,p.dataPrevista):null});
-   else if(situacaoEntrega(p,h)==='Atrasado')itens.push({data:p.dataPrevista,titulo:`Entrega atrasada — ${p.produto}`,tipo:'Atrasado',detalhe:`fornecedor ${esc(decidirPedido(p).fornFinal)} · previsto ${fmtData(p.dataPrevista)}`,dias:diasEntre(h,p.dataPrevista)});
-   if(!p.pago&&decidirPedido(p).total>0&&!['Comprar','Em cotação','Cancelado'].includes(p.status)){
-     const v=vencimentoPedido(p);if(v)itens.push({data:v,titulo:`Pagar ${esc(decidirPedido(p).fornFinal)} — ${brl(decidirPedido(p).total)}`,tipo:'Pagamento',detalhe:`pedido ${esc(p.numero||'')} · ${esc(p.produto)}`,dias:diasEntre(h,v)});}
+   if(['Comprar','Em cotação'].includes(p.status))itens.push({data:p.dataPrevista||p.dataPedido,titulo:`Pedido ${p.numero||''} — ${p.produto}`,tipo:p.status,codigo:p.codigo||'—',tendencia:'',recomendacao:'Pedir/fechar cotações',detalhe:`${p.qtd} ${esc(p.un||'')} · ${decidirPedido(p).nCot} cotação(ões)`,dias:p.dataPrevista?diasEntre(h,p.dataPrevista):null});
+   else if(situacaoEntrega(p,h)==='Atrasado')itens.push({data:p.dataPrevista,titulo:`Entrega atrasada — ${p.produto}`,tipo:'Atrasado',codigo:p.codigo||'—',tendencia:'',recomendacao:'Cobrar fornecedor',detalhe:`fornecedor ${esc(decidirPedido(p).fornFinal)} · previsto ${fmtData(p.dataPrevista)} · ${diasAtraso(p,h)} dia(s) de atraso`,dias:diasEntre(h,p.dataPrevista)});
+   if(!p.pago&&pedidoValido(p)){
+     const v=vencimentoPedido(p);if(v)itens.push({data:v,titulo:`Pagar ${esc(decidirPedido(p).fornFinal)} — ${brl(decidirPedido(p).total)}`,tipo:'Pagamento',codigo:p.codigo||'—',tendencia:'',recomendacao:'Programar pagamento',detalhe:`pedido ${esc(p.numero||'')} · ${esc(p.produto)}`,dias:diasEntre(h,v)});}
  }
- for(const c of DB.contratos){if(c.vencimento)itens.push({data:c.vencimento,titulo:`Contrato ${c.numero} vence`,tipo:'Contrato',detalhe:`${esc(c.fornecedor||'')} · saldo ${brl((+c.valor||0)-(+c.consumido||0))}`,dias:diasEntre(h,c.vencimento)});}
+ for(const c of DB.contratos){if(c.vencimento)itens.push({data:c.vencimento,titulo:`Contrato ${c.numero} vence`,tipo:'Contrato',codigo:'—',tendencia:'',recomendacao:'Renovar ou encerrar',detalhe:`${esc(c.fornecedor||'')} · saldo ${brl((+c.valor||0)-(+c.consumido||0))}`,dias:diasEntre(h,c.vencimento)});}
  itens.sort((a,b)=>(a.data||'9999').localeCompare(b.data||'9999'));
- const urg=d=>d===null?'':d<0?`<span class="badge red">atrasado ${-d}d</span>`:d===0?'<span class="badge red">hoje</span>':d<=ant?`<span class="badge yellow">em ${d}d</span>`:`<span class="badge">em ${d}d</span>`;
- return `<section><h2>📆 Agenda de compras</h2><p><small>Ordenado por urgência. Alerta de compra com ${ant} dias de antecedência (ajuste em Dados). Próxima compra do produto é estimada pela periodicidade das compras anteriores.</small></p>
- ${itens.length?`<div class="scroll"><table><tr><th>Data</th><th>Urgência</th><th>O quê</th><th>Tipo</th><th>Detalhe</th></tr>
- ${itens.map(i=>`<tr><td>${fmtData(i.data)}</td><td>${urg(i.dias)}</td><td><b>${esc(i.titulo)}</b></td><td>${badge(i.tipo)}</td><td>${i.detalhe}</td></tr>`).join('')}</table></div>`:'<p>Nada na agenda. Cadastre pedidos e produtos para o sistema montar os alertas sozinho.</p>'}
+ const urg=d=>d===null||d===undefined?'':d<0?`<span class="badge red">atrasado ${-d}d</span>`:d===0?'<span class="badge red">hoje</span>':d<=ant?`<span class="badge yellow">em ${d}d</span>`:`<span class="badge">em ${d}d</span>`;
+ const card=(t,v,sub,cls='')=>`<div class="card ${cls}"><span>${t}</span><b>${v}</b><span>${sub}</span></div>`;
+ return `<section><h2>📆 Agenda de compras</h2><p><small>O que comprar e quando, ordenado por urgência. Alerta de compra com ${ant} dias de antecedência (ajuste em Dados). Próxima compra do produto é estimada pela periodicidade das compras anteriores.</small></p>
+ <div class="cards">
+ ${card('ATRASADOS',atrasados.length,'compra prevista já passou',atrasados.length?'alert':'')}
+ ${card('COMPRAR EM BREVE',emBreve.length,'dentro de '+ant+' dia(s)',emBreve.length?'warnc':'')}
+ ${card('PREÇO EM ALTA',emAlta.length,'variação ≥ '+DB.config.alertaAlta+'%',emAlta.length?'warnc':'')}
+ ${card('VALOR ESTIMADO',brl(valorEstimado),'atrasados + em breve (qtd média × último preço)')}</div>
+ ${itens.length?`<div class="scroll"><table><tr><th>Data</th><th>Urgência</th><th>O quê</th><th>Tipo</th><th>Código</th><th>Tendência</th><th>Recomendação</th><th>Detalhe</th></tr>
+ ${itens.map(i=>`<tr><td>${fmtData(i.data)}</td><td>${urg(i.dias)}</td><td><b>${esc(i.titulo)}</b></td><td>${badge(i.tipo)}</td><td>${esc(i.codigo||'—')}</td><td>${esc(i.tendencia||'—')}</td><td>${esc(i.recomendacao||'—')}</td><td>${i.detalhe}</td></tr>`).join('')}</table></div>`:'<p>Nada na agenda. Cadastre pedidos e produtos para o sistema montar os alertas sozinho.</p>'}
  </section>`;
 }
 function campo(id,label,val='',tipo='text',extra=''){return `<label>${label}<input id="${id}" type="${tipo}" value="${esc(val)}" ${extra}></label>`}
@@ -826,13 +974,14 @@ function vPedidos(){
  const lista=[...DB.pedidos].sort((a,b)=>(b.dataPedido||'').localeCompare(a.dataPedido||''));
  return `<section><h2>🛒 Pedidos e cotações</h2>
  <p><small>Lance o pedido e as cotações recebidas (até 5, com frete de cada uma se houver). O sistema decide sozinho pelo <b>custo total</b>: sugere o menor (preço + frete), calcula total, saving sobre a média, situação da entrega e vencimento. Se negociar um preço melhor, preencha "Valor negociado".</small></p>
- <details ${editId?'open':''}><summary>${editId?'✏️ Editando pedido':'➕ Novo pedido'}</summary>
+ <details ${editId||formAberto?'open':''}><summary>${editId?'✏️ Editando pedido':'➕ Novo pedido'}</summary>
  <div class="grid">
  ${campo('p_numero','Nº do pedido',p.numero)}${campo('p_data','Data do pedido',p.dataPedido,'date')}
- ${campo('p_codigo','Código',p.codigo)}
- <label>Produto<input id="p_produto" list="dlProd" value="${esc(p.produto)}"></label>
- ${campo('p_categoria','Categoria',p.categoria)}${campo('p_un','Unidade',p.un)}
- ${campo('p_obra','Obra / centro de custo',p.obra)}${campo('p_qtd','Quantidade',p.qtd,'number','step="any" min="0" oninput="previewDecisao()"')}
+ <label>Código (digite e o produto vem sozinho)<input id="p_codigo" list="dlCodigos" value="${esc(p.codigo)}" oninput="puxarProdutoPorCodigo()"></label>
+ <label>Produto<input id="p_produto" list="dlProd" value="${esc(p.produto)}" oninput="puxarProdutoPorNome()"></label>
+ <label>Categoria<input id="p_categoria" list="dlCategorias" value="${esc(p.categoria)}"></label>
+ <label>Unidade<input id="p_un" list="dlUnidades" value="${esc(p.un)}"></label>
+ <label>Obra / centro de custo<input id="p_obra" list="dlObras" value="${esc(p.obra)}"></label>${campo('p_qtd','Quantidade',p.qtd,'number','step="any" min="0" oninput="previewDecisao()"')}
  <label>Status<select id="p_status">${STATUS.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></label>
  </div>
  <h3>Cotações recebidas</h3><div class="grid">
@@ -854,17 +1003,31 @@ function vPedidos(){
  </div>
  <p><button onclick="salvarPedido()">Salvar pedido</button> ${editId?'<button class="sec" onclick="editId=null;render()">Cancelar edição</button>':''}</p>
  </details>
- ${lista.length?`<div class="scroll"><table><tr><th>Pedido</th><th>Produto</th><th>Qtd</th><th>Status</th><th>Cotações</th><th>Sugerido</th><th>Fornecedor final</th><th>Valor final</th><th>Total</th><th>Saving</th><th>Entrega</th><th>Vencimento</th><th>Pago</th><th></th></tr>
+ ${lista.length?`<div class="scroll"><table><tr><th>Pedido</th><th>Produto</th><th>Qtd</th><th>Status</th><th>Cotações</th><th>Sugerido</th><th>Fornecedor final</th><th>Valor final</th><th>Total</th><th>Saving</th><th>Entrega</th><th>Dias atraso</th><th>Vencimento</th><th>Pago</th><th></th></tr>
  ${lista.map(x=>{const d=decidirPedido(x),sit=situacaoEntrega(x,hoje());
   return `<tr><td>${esc(x.numero||'—')}<br><small>${fmtData(x.dataPedido)}</small></td><td><b>${esc(x.produto)}</b><br><small>${esc(x.obra||'')}</small></td>
   <td>${x.qtd} ${esc(x.un||'')}</td><td>${badge(x.status)}</td><td>${d.nCot}</td>
   <td>${d.melhor?esc(d.melhor.fornecedor)+'<br>'+brl(d.melhor.valor):'—'}</td><td>${esc(d.fornFinal||'—')}</td>
   <td>${d.valorFinal?brl(d.valorFinal):'—'}</td><td><b>${d.total?brl(d.total):'—'}</b></td><td>${d.saving?brl(d.saving):'—'}</td>
-  <td>${badge(sit)}<br><small>${fmtData(x.dataPrevista)}</small></td><td>${fmtData(vencimentoPedido(x))}</td><td>${x.pago?'✅':'—'}</td>
+  <td>${badge(sit)}<br><small>${fmtData(x.dataPrevista)}</small></td><td>${diasAtraso(x,hoje())||'—'}</td><td>${fmtData(vencimentoPedido(x))}</td><td>${x.pago?'✅':'—'}</td>
   <td><button class="small sec" onclick="editId='${x.id}';render();window.scrollTo(0,0)">Editar</button>
   <button class="small danger" onclick="excluir('pedidos','${x.id}')">Excluir</button></td></tr>`}).join('')}
  </table></div>`:'<p>Nenhum pedido ainda.</p>'}
  </section>`;
+}
+function puxarProdutoPorCodigo(){
+ const cod=$('p_codigo').value.trim();if(!cod)return;
+ const pr=DB.produtos.find(x=>String(x.codigo).trim()===cod);
+ if(!pr)return;
+ $('p_produto').value=pr.descricao;$('p_categoria').value=pr.categoria||'';$('p_un').value=pr.unidade||'un';
+}
+function puxarProdutoPorNome(){
+ const nome=$('p_produto').value.trim();if(!nome)return;
+ const pr=DB.produtos.find(x=>norm(x.descricao)===norm(nome));
+ if(!pr)return;
+ if(!$('p_codigo').value.trim())$('p_codigo').value=pr.codigo||'';
+ if(!$('p_categoria').value.trim())$('p_categoria').value=pr.categoria||'';
+ if(!$('p_un').value.trim()||$('p_un').value.trim()==='un')$('p_un').value=pr.unidade||'un';
 }
 function lerPedidoForm(){
  const cotacoes=[0,1,2,3,4].map(i=>({fornecedor:$('p_f'+i).value.trim(),valor:+$('p_v'+i).value||0,frete:+($('p_fr'+i)?$('p_fr'+i).value:0)||0,uf:($('p_uf'+i)?$('p_uf'+i).value:'').trim().toUpperCase()})).filter(c=>c.fornecedor&&c.valor>0);
@@ -894,36 +1057,59 @@ function salvarPedido(){
    DB.produtos.push({id:uid(),codigo:dados.codigo,descricao:dados.produto,categoria:dados.categoria,unidade:dados.un});
  for(const c of dados.cotacoes)if(!DB.fornecedores.some(f=>norm(f.empresa)===norm(c.fornecedor)))
    DB.fornecedores.push({id:uid(),empresa:c.fornecedor,razao:'',cnpj:'',contato:'',ramo:'',telefone:'',email:'',cidade:'',uf:'',obs:''});
- editId=null;salvar();render();
+ editId=null;formAberto=false;salvar();render();
 }
 function excluir(col,id){if(confirm('Excluir este registro?')){DB[col]=DB[col].filter(x=>x.id!==id);if(editId===id)editId=null;salvar();render()}}
 function vProdutos(){
  const pr=DB.produtos.find(x=>x.id===editId)||{codigo:'',descricao:'',categoria:'',unidade:'un'};
  const h=hoje();
- const linhas=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100)}))
+ const linhas=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100,DB.config.antecedencia)}))
    .sort((a,b)=>b.s.gasto-a.s.gasto);
  let ficha='';
  if(fichaProduto){const p=DB.produtos.find(x=>x.descricao===fichaProduto);
-  if(p){const s=statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100);
-   ficha=`<h3>🗂️ Ficha: ${esc(p.descricao)}</h3>
-   <div class="cards"><div class="card"><span>COMPRAS</span><b>${s.compras}</b><span>${s.qtdTotal} ${esc(p.unidade||'')} no total</span></div>
-   <div class="card"><span>GASTO TOTAL</span><b>${brl(s.gasto)}</b><span>médio ${brl(s.precoMedio)}</span></div>
-   <div class="card"><span>ÚLTIMO PREÇO</span><b>${brl(s.ultimoPreco)}</b><span>${esc(s.ultimoFornecedor||'—')} · ${s.ultima?fmtData(s.ultima.dataPedido):'—'}</span></div>
-   <div class="card"><span>PRÓXIMA COMPRA</span><b>${fmtData(s.proxima)}</b><span>${s.situacao} · ${s.recomendacao}</span></div></div>
-   ${s.historico.length?`<div class="scroll"><table><tr><th>Data</th><th>Pedido</th><th>Fornecedor</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr>
-   ${s.historico.map(x=>{const d=decidirPedido(x);return `<tr><td>${fmtData(x.dataPedido)}</td><td>${esc(x.numero||'—')}</td><td>${esc(d.fornFinal)}</td><td>${x.qtd}</td><td>${brl(d.valorFinal)}</td><td>${brl(d.total)}</td></tr>`}).join('')}</table></div>`:'<p>Sem compras registradas.</p>'}`;}}
+  if(p){const s=statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100,DB.config.antecedencia);
+   const cardF=(t,v,sub)=>`<div class="card"><span>${t}</span><b>${v}</b><span>${sub}</span></div>`;
+   ficha=`<h3>🗂️ Ficha: ${esc(p.descricao)} ${p.codigo?'<small>(código '+esc(p.codigo)+')</small>':''}</h3>
+   <div class="cards">
+   ${cardF('ÚLTIMO PREÇO',brl(s.ultimoPreco),esc(s.ultimoFornecedor||'—')+' · '+(s.ultima?fmtData(s.ultima.dataPedido):'—'))}
+   ${cardF('PREÇO MÉDIO',brl(s.precoMedio),'média ponderada pela quantidade')}
+   ${cardF('MENOR PREÇO',brl(s.menor),'menor preço já pago')}
+   ${cardF('MAIOR PREÇO',brl(s.maior),'maior preço já pago')}
+   ${cardF('VARIAÇÃO 3 MESES',pct(s.v3),'último preço × 3 meses atrás')}
+   ${cardF('VARIAÇÃO 6 MESES',pct(s.v6),'último preço × 6 meses atrás')}
+   ${cardF('VARIAÇÃO 12 MESES',pct(s.v12),'último preço × 12 meses atrás')}
+   ${cardF('VARIAÇÃO TOTAL',pct(s.varTotal),'último preço × primeira compra')}
+   ${cardF('TENDÊNCIA',s.tendencia,'alerta de alta a partir de '+DB.config.alertaAlta+'%')}
+   ${cardF('COMPRAS',s.compras,s.qtdTotal+' '+esc(p.unidade||'')+' no total')}
+   ${cardF('PERIODICIDADE',s.periodicidade?s.periodicidade+' dias':'—','intervalo médio entre compras')}
+   ${cardF('PRÓXIMA COMPRA',fmtData(s.proxima),s.diasPara===null?'sem estimativa':(s.diasPara<0?'atrasada há '+(-s.diasPara)+' dia(s)':'em '+s.diasPara+' dia(s)'))}
+   ${cardF('SITUAÇÃO',s.situacao,esc(s.recomendacao||''))}
+   ${cardF('QTD MÉDIA POR COMPRA',(s.qtdMedia?s.qtdMedia.toFixed(1).replace('.',','):'—')+' '+esc(p.unidade||''),'quantidade sugerida p/ próxima')}
+   ${cardF('GASTO TOTAL',brl(s.gasto),'soma de todas as compras')}
+   ${cardF('VALOR ESTIMADO',brl(s.valorEstimado),'qtd média × último preço')}
+   ${cardF('PRIMEIRA COMPRA',s.primeira?fmtData(s.primeira.dataPedido):'—','primeiro registro válido')}
+   ${cardF('ÚLTIMO FORNECEDOR',esc(s.ultimoFornecedor||'—'),'de quem comprou por último')}
+   </div>
+   <h4>Últimas compras deste produto</h4>
+   ${s.historico.length?`<div class="scroll"><table><tr><th>Data</th><th>Pedido</th><th>Obra</th><th>Qtd</th><th>Fornecedor</th><th>Valor unit.</th><th>Total</th><th>Nº cot.</th></tr>
+   ${[...s.historico].reverse().map(x=>{const d=decidirPedido(x);return `<tr><td>${fmtData(x.dataPedido)}</td><td>${esc(x.numero||'—')}</td><td>${esc(x.obra||'—')}</td><td>${x.qtd} ${esc(x.un||'')}</td><td>${esc(d.fornFinal)}</td><td>${brl(d.valorFinal)}</td><td>${brl(d.total)}</td><td>${d.nCot}</td></tr>`}).join('')}</table></div>`:'<p>Sem compras registradas.</p>'}`;}}
  return `<section><h2>📦 Produtos</h2><p><small>Histórico, variação de preço, periodicidade e próxima compra são calculados sozinhos a partir dos pedidos.</small></p>
- <details ${editId?'open':''}><summary>${editId?'✏️ Editando produto':'➕ Novo produto'}</summary><div class="grid">
+ <details ${editId||formAberto?'open':''}><summary>${editId?'✏️ Editando produto':'➕ Novo produto'}</summary><div class="grid">
  ${campo('pr_codigo','Código',pr.codigo)}${campo('pr_desc','Descrição',pr.descricao)}
- ${campo('pr_cat','Categoria',pr.categoria)}${campo('pr_un','Unidade',pr.unidade)}</div>
+ <label>Categoria<input id="pr_cat" list="dlCategorias" value="${esc(pr.categoria)}"></label>
+ <label>Unidade<input id="pr_un" list="dlUnidades" value="${esc(pr.unidade)}"></label></div>
  <p><button onclick="salvarProduto()">Salvar produto</button></p></details>
  ${ficha}
- ${linhas.length?`<div class="scroll"><table><tr><th>Código</th><th>Produto</th><th>Compras</th><th>Gasto</th><th>Preço médio</th><th>Menor–Maior</th><th>Último preço</th><th>Var. 3m</th><th>Var. 6m</th><th>Var. 12m</th><th>Tendência</th><th>Próxima compra</th><th>Situação</th><th></th></tr>
+ ${linhas.length?`<div class="scroll"><table><tr><th>Código</th><th>Produto</th><th>Compras</th><th>Qtd total</th><th>Gasto</th><th>Preço médio</th><th>Menor–Maior</th><th>Primeira compra</th><th>Última compra</th><th>Último preço</th><th>Último fornecedor</th><th>Var. 3m</th><th>Var. 6m</th><th>Var. 12m</th><th>Var. total</th><th>Tendência</th><th>Periodicidade</th><th>Qtd média</th><th>Próxima compra</th><th>Dias p/ compra</th><th>Valor estimado</th><th>Situação</th><th>Recomendação</th><th></th></tr>
  ${linhas.map(({p,s})=>`<tr><td>${esc(p.codigo||'—')}</td><td><b>${esc(p.descricao)}</b><br><small>${esc(p.categoria||'')}</small></td>
- <td>${s.compras}</td><td>${brl(s.gasto)}</td><td>${s.precoMedio?brl(s.precoMedio):'—'}</td>
- <td>${s.menor?brl(s.menor)+' – '+brl(s.maior):'—'}</td><td>${s.ultimoPreco?brl(s.ultimoPreco):'—'}</td>
- <td>${pct(s.v3)}</td><td>${pct(s.v6)}</td><td>${pct(s.v12)}</td><td>${s.tendencia}</td>
- <td>${fmtData(s.proxima)}</td><td>${badge(s.situacao)}</td>
+ <td>${s.compras}</td><td>${s.qtdTotal} ${esc(p.unidade||'')}</td><td>${brl(s.gasto)}</td><td>${s.precoMedio?brl(s.precoMedio):'—'}</td>
+ <td>${s.menor?brl(s.menor)+' – '+brl(s.maior):'—'}</td>
+ <td>${s.primeira?fmtData(s.primeira.dataPedido):'—'}</td><td>${s.ultima?fmtData(s.ultima.dataPedido):'—'}</td>
+ <td>${s.ultimoPreco?brl(s.ultimoPreco):'—'}</td><td>${esc(s.ultimoFornecedor||'—')}</td>
+ <td>${pct(s.v3)}</td><td>${pct(s.v6)}</td><td>${pct(s.v12)}</td><td>${pct(s.varTotal)}</td><td>${s.tendencia}</td>
+ <td>${s.periodicidade?s.periodicidade+' d':'—'}</td><td>${s.qtdMedia?s.qtdMedia.toFixed(1).replace('.',','):'—'}</td>
+ <td>${fmtData(s.proxima)}</td><td>${s.diasPara===null?'—':s.diasPara}</td><td>${s.valorEstimado?brl(s.valorEstimado):'—'}</td>
+ <td>${badge(s.situacao)}</td><td>${esc(s.recomendacao||'—')}</td>
  <td><button class="small sec" onclick="fichaProduto=DB.produtos.find(x=>x.id==='${p.id}').descricao;render()">Ficha</button>
  <button class="small sec" onclick="editId='${p.id}';render()">Editar</button>
  <button class="small danger" onclick="excluir('produtos','${p.id}')">Excluir</button></td></tr>`).join('')}
@@ -941,10 +1127,30 @@ function salvarProduto(){
  editId=null;salvar();render();
 }
 function vPrecos(){
- const comHistorico=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,hoje(),DB.config.alertaAlta/100)})).filter(x=>x.s.historico.length);
+ const h=hoje();
+ const comHistorico=DB.produtos.map(p=>({p,s:statsProduto(DB.pedidos,p,h,DB.config.alertaAlta/100,DB.config.antecedencia)})).filter(x=>x.s.historico.length);
  if(!comHistorico.some(x=>x.p.descricao===fichaProduto))fichaProduto=comHistorico.length?comHistorico[0].p.descricao:'';
  const atual=comHistorico.find(x=>x.p.descricao===fichaProduto);
- let corpo='<p>Sem histórico de preços ainda — ele nasce dos pedidos comprados.</p>';
+ // matriz: todos os produtos × últimos 12 meses (preço médio do mês)
+ const base=new Date(h+'T00:00');
+ const meses12=[];
+ for(let i=11;i>=0;i--){const d=new Date(base.getFullYear(),base.getMonth()-i,1);
+  meses12.push({chave:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),
+   rotulo:String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getFullYear()).slice(2)});}
+ const mediaMes=(hist,chave)=>{const vs=hist.filter(x=>(x.dataPedido||'').slice(0,7)===chave)
+   .map(x=>decidirPedido(x).valorFinal);return vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:null};
+ const matriz=comHistorico.length?`<h3>Matriz de preços — todos os produtos × últimos 12 meses</h3>
+ <p><small>Preço unitário médio do mês. Verde = mês mais barato do produto, vermelho = mais caro. Passe o dedo/mouse para ver o valor exato.</small></p>
+ <div class="scroll"><table><tr><th>Código</th><th>Produto</th><th>Un</th>${meses12.map(m=>`<th>${m.rotulo}</th>`).join('')}</tr>
+ ${comHistorico.map(({p,s})=>{const vals=meses12.map(m=>mediaMes(s.historico,m.chave));
+   const presentes=vals.filter(v=>v!==null);const mn=Math.min(...presentes),mx=Math.max(...presentes);
+   return `<tr><td>${esc(p.codigo||'—')}</td><td><b>${esc(p.descricao)}</b></td><td>${esc(p.unidade||'')}</td>
+   ${vals.map(v=>{if(v===null)return'<td class="heat">—</td>';
+     const t=mx>mn?(v-mn)/(mx-mn):0.5;
+     const cor=t<0.5?`rgba(34,197,94,${(0.35-t*0.5).toFixed(2)})`:`rgba(220,38,38,${((t-0.5)*0.7).toFixed(2)})`;
+     return `<td class="heat" style="background:${cor}" title="${esc(p.descricao)}: ${brl(v)}">${v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>`}).join('')}</tr>`}).join('')}
+ </table></div>`:'';
+ let corpo='<p>Sem histórico de preços ainda — ele nasce dos pedidos em processo/finalizados.</p>';
  if(atual){
    const meses={};
    for(const x of atual.s.historico){const m=(x.dataPedido||'').slice(0,7);if(m)(meses[m]=meses[m]||[]).push(decidirPedido(x).valorFinal)}
@@ -956,7 +1162,8 @@ function vPrecos(){
    <p><small>Preço médio do mês · ${atual.s.historico.length} compra(s) · tendência ${atual.s.tendencia} · menor ${brl(atual.s.menor)} · maior ${brl(atual.s.maior)}</small></p>`;
  }
  return `<section><h2>📈 Preços</h2>
- <label>Produto<select onchange="fichaProduto=this.value;render()">${comHistorico.map(x=>`<option ${x.p.descricao===fichaProduto?'selected':''}>${esc(x.p.descricao)}</option>`).join('')}</select></label>
+ ${matriz}
+ <label>Produto (evolução detalhada)<select onchange="fichaProduto=this.value;render()">${comHistorico.map(x=>`<option ${x.p.descricao===fichaProduto?'selected':''}>${esc(x.p.descricao)}</option>`).join('')}</select></label>
  ${corpo}</section>`;
 }
 function vFornecedores(){
@@ -966,12 +1173,14 @@ function vFornecedores(){
    .sort((a,b)=>b.s.gasto-a.s.gasto);
  const gastoTotal=linhas.reduce((s,x)=>s+x.s.gasto,0);
  return `<section><h2>🚚 Fornecedores</h2><p><small>Desempenho calculado dos pedidos: gasto, vitórias nas cotações, saving gerado, pontualidade e classe (A ≥ ${DB.config.classeA}% no prazo, B ≥ ${DB.config.classeB}%, senão C).</small></p>
- <details ${editId?'open':''}><summary>${editId?'✏️ Editando fornecedor':'➕ Novo fornecedor'}</summary><div class="grid">
+ <details ${editId||formAberto?'open':''}><summary>${editId?'✏️ Editando fornecedor':'➕ Novo fornecedor'}</summary><div class="grid">
  ${campo('f_empresa','Empresa (nome usado nas cotações)',f.empresa)}${campo('f_razao','Razão social',f.razao)}
- ${campo('f_cnpj','CNPJ',f.cnpj)}${campo('f_contato','Contato',f.contato)}${campo('f_ramo','Ramo',f.ramo)}
+ ${campo('f_cnpj','CNPJ',f.cnpj)}${campo('f_contato','Contato',f.contato)}
+ <label>Ramo<input id="f_ramo" list="dlRamos" value="${esc(f.ramo)}"></label>
  ${campo('f_tel','Telefone / WhatsApp',f.telefone)}${campo('f_email','E-mail',f.email)}
  ${campo('f_cidade','Cidade',f.cidade)}${campo('f_uf','UF',f.uf)}${campo('f_obs','Observação',f.obs)}</div>
  <p><button onclick="salvarFornecedor()">Salvar fornecedor</button></p></details>
+ ${painelFornecedorHtml(linhas,gastoTotal,h)}
  ${linhas.length?`<div class="scroll"><table><tr><th>Empresa</th><th>Contato</th><th>Pedidos</th><th>Gasto</th><th>% gasto</th><th>Cotações</th><th>Vitórias</th><th>Taxa</th><th>Saving</th><th>Pontualidade</th><th>Atraso médio</th><th>Classe</th><th>Última compra</th><th></th></tr>
  ${linhas.map(({f:x,s})=>`<tr><td><b>${esc(x.empresa)}</b><br><small>${esc(x.cidade||'')}${x.uf?'/'+esc(x.uf):''} ${esc(x.ramo||'')}</small></td>
  <td>${esc(x.contato||'')}<br><small>${esc(x.telefone||'')} ${esc(x.email||'')}</small></td>
@@ -979,10 +1188,46 @@ function vFornecedores(){
  <td>${s.cotacoes}</td><td>${s.vitorias}</td><td>${pct(s.taxaVitoria)}</td><td>${brl(s.saving)}</td>
  <td>${s.pontualidade===null?'—':pct(s.pontualidade)}</td><td>${s.atrasoMedio?s.atrasoMedio.toFixed(1).replace('.',',')+' d':'—'}</td>
  <td><b>${s.classe}</b></td><td>${fmtData(s.ultima)}</td>
- <td><button class="small sec" onclick="editId='${x.id}';render()">Editar</button>
+ <td><button class="small" onclick="painelFornecedor='${x.id}';render();window.scrollTo(0,0)">Painel</button>
+ <button class="small sec" onclick="editId='${x.id}';render()">Editar</button>
  <button class="small danger" onclick="excluir('fornecedores','${x.id}')">Excluir</button></td></tr>`).join('')}
  </table></div>`:'<p>Nenhum fornecedor ainda.</p>'}
  </section>`;
+}
+function painelFornecedorHtml(linhas,gastoTotal,h){
+ const sel=linhas.find(x=>x.f.id===painelFornecedor);
+ if(!sel)return'<p><small>Toque em <b>Painel</b> num fornecedor para ver a ficha completa e as últimas compras dele.</small></p>';
+ const {f:x,s}=sel;
+ const compras=DB.pedidos.filter(p=>pedidoValido(p)&&decidirPedido(p).fornFinal===x.empresa)
+  .sort((a,b)=>(b.dataPedido||'').localeCompare(a.dataPedido||'')).slice(0,15);
+ const cardP=(t,v,sub)=>`<div class="card"><span>${t}</span><b>${v}</b><span>${sub}</span></div>`;
+ return `<h3>👥 Painel do fornecedor: ${esc(x.empresa)}</h3>
+ <div class="cards">
+ ${cardP('GASTO TOTAL',brl(s.gasto),'pedidos em processo/finalizados')}
+ ${cardP('PEDIDOS (ITENS)',s.pedidos,'linhas compradas')}
+ ${cardP('PARTICIPAÇÃO NO GASTO',pct(gastoTotal?s.gasto/gastoTotal:0),'sobre todos os fornecedores')}
+ ${cardP('SAVING GERADO',brl(s.saving),'economia vs. média das cotações')}
+ ${cardP('COTAÇÕES PARTICIPADAS',s.cotacoes,'vezes em que foi cotado')}
+ ${cardP('VITÓRIAS',s.vitorias,'vezes em que foi o escolhido')}
+ ${cardP('TAXA DE VITÓRIA',pct(s.taxaVitoria),'vitórias ÷ cotações')}
+ ${cardP('ÚLTIMA COMPRA',fmtData(s.ultima),'data do último pedido válido')}
+ ${cardP('ENTREGAS AVALIADAS',s.entregas,'pedidos já recebidos')}
+ ${cardP('PONTUALIDADE',s.pontualidade===null?'—':pct(s.pontualidade),'entregues dentro do prazo')}
+ ${cardP('ATRASO MÉDIO',s.entregas?s.atrasoMedio.toFixed(1).replace('.',',')+' d':'—','média de dias de atraso')}
+ ${cardP('CLASSE',s.classe,'A ≥ '+DB.config.classeA+'% · B ≥ '+DB.config.classeB+'% no prazo')}
+ </div>
+ <h4>Ficha cadastral</h4>
+ <div class="scroll"><table>
+ <tr><th>Razão social</th><td>${esc(x.razao||'—')}</td><th>CNPJ</th><td>${esc(x.cnpj||'—')}</td></tr>
+ <tr><th>Contato</th><td>${esc(x.contato||'—')}</td><th>Ramo</th><td>${esc(x.ramo||'—')}</td></tr>
+ <tr><th>Telefone</th><td>${esc(x.telefone||'—')}</td><th>E-mail</th><td>${esc(x.email||'—')}</td></tr>
+ <tr><th>Cidade/UF</th><td>${esc(x.cidade||'—')}${x.uf?'/'+esc(x.uf):''}</td><th>Observação</th><td>${esc(x.obs||'—')}</td></tr>
+ </table></div>
+ <h4>Últimas compras com este fornecedor</h4>
+ ${compras.length?`<div class="scroll"><table><tr><th>Data</th><th>Pedido</th><th>Produto</th><th>Qtd</th><th>Valor unit.</th><th>Total</th><th>Entrega</th><th>Nota fiscal</th></tr>
+ ${compras.map(p=>{const d=decidirPedido(p);return `<tr><td>${fmtData(p.dataPedido)}</td><td>${esc(p.numero||'—')}</td><td>${esc(p.produto)}</td><td>${p.qtd} ${esc(p.un||'')}</td><td>${brl(d.valorFinal)}</td><td>${brl(d.total)}</td><td>${badge(situacaoEntrega(p,h))}<br><small>${fmtData(p.dataReal||p.dataPrevista)}</small></td><td>${esc(p.nf||'—')}</td></tr>`}).join('')}
+ </table></div>`:'<p>Sem compras válidas com este fornecedor ainda.</p>'}
+ <p><button class="sec small" onclick="painelFornecedor='';render()">Fechar painel</button></p>`;
 }
 function salvarFornecedor(){
  const dados={empresa:$('f_empresa').value.trim(),razao:$('f_razao').value.trim(),cnpj:$('f_cnpj').value.trim(),
@@ -997,68 +1242,214 @@ function salvarFornecedor(){
    DB.fornecedores.push({id:uid(),...dados});}
  editId=null;salvar();render();
 }
-let mapaPedidoId='';
+let mapaPedidoId='',mapaItemId='';
 function vMapa(){
- const comCot=DB.pedidos.filter(p=>decidirPedido(p).nCot>0);
- if(!comCot.some(x=>x.id===mapaPedidoId))mapaPedidoId=comCot.length?comCot[comCot.length-1].id:'';
- const p=DB.pedidos.find(x=>x.id===mapaPedidoId);
- let corpo='<p>Nenhum pedido com cotações ainda. Lance cotações em Pedidos.</p>';
- if(p){const d=decidirPedido(p);
-  corpo=`<h3>${esc(p.produto)} — ${p.qtd} ${esc(p.un||'')} ${p.obra?'· '+esc(p.obra):''}</h3>
-  <div class="scroll"><table><tr><th>Posição</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total (qtd+frete)</th><th>UF</th><th>Carga líq. tributos</th><th>Custo c/ tributos</th><th>Diferença p/ melhor</th><th>Desempenho</th></tr>
-  ${d.ordenadas.map((c,i)=>{const s=statsFornecedor(DB.pedidos,c.fornecedor,hoje(),DB.config.classeA/100,DB.config.classeB/100);
-   return `<tr class="${i===0?'best':''}"><td>${i+1}º${i===0?' ★':''}</td><td>${esc(c.fornecedor)}</td><td>${brl(c.valor)}</td>
-   <td>${brl(c.frete||0)}</td><td>${brl(c.valor*p.qtd+(+c.frete||0))}</td><td>${esc(c.uf||'—')}</td>
-   <td>${(()=>{const t=custoComTributos(c,p.qtd,DB.config,baseTributosAtual());return t?brl(t.liquida):'sem UF'})()}</td>
-   <td><b>${(()=>{const t=custoComTributos(c,p.qtd,DB.config,baseTributosAtual());return t?brl(t.custoTotal):'—'})()}</b></td><td>${i===0?'—':brl((c.valor*p.qtd+(+c.frete||0))-(d.melhor.valor*p.qtd+(+d.melhor.frete||0)))}</td>
-   <td>classe ${s.classe} · pontualidade ${s.pontualidade===null?'—':pct(s.pontualidade)}</td></tr>`}).join('')}
+ const comCot=DB.pedidos.filter(p=>p.status!=='Não aprovado'&&decidirPedido(p).nCot>0);
+ const chavePedido=p=>p.numero?('n:'+p.numero):('i:'+p.id);
+ const grupos=[];
+ for(const p of comCot){const k=chavePedido(p);
+  let g=grupos.find(x=>x.chave===k);
+  if(!g){g={chave:k,numero:p.numero||'s/nº',data:p.dataPedido,obra:p.obra||'',itens:[]};grupos.push(g)}
+  g.itens.push(p);}
+ if(!grupos.some(g=>g.chave===mapaPedidoId))mapaPedidoId=grupos.length?grupos[grupos.length-1].chave:'';
+ const grupo=grupos.find(g=>g.chave===mapaPedidoId);
+ let corpo='<p>Nenhum pedido com cotações ainda. Lance cotações em Pedidos ou leia uma cotação na aba IA Cotações.</p>';
+ if(grupo){
+  const itens=grupo.itens.slice(0,10);
+  const totalEscolhido=grupo.itens.reduce((a,p)=>a+decidirPedido(p).total,0);
+  const savingPedido=grupo.itens.reduce((a,p)=>a+decidirPedido(p).saving,0);
+  const mediaCot=grupo.itens.length?grupo.itens.reduce((a,p)=>a+decidirPedido(p).nCot,0)/grupo.itens.length:0;
+  if(!itens.some(p=>p.id===mapaItemId))mapaItemId=itens.length?itens[0].id:'';
+  const sel=grupo.itens.find(p=>p.id===mapaItemId)||itens[0];
+  const dSel=sel?decidirPedido(sel):null;
+  corpo=`<p><small>Pedido <b>${esc(grupo.numero)}</b> · data ${fmtData(grupo.data)}${grupo.obra?' · obra '+esc(grupo.obra):''} · compare até 5 cotações de cada item; melhor custo em destaque.</small></p>
+  <div class="cards">
+  <div class="card"><span>TOTAL ESCOLHIDO</span><b>${brl(totalEscolhido)}</b><span>soma dos itens do pedido</span></div>
+  <div class="card"><span>SAVING DO PEDIDO</span><b>${brl(savingPedido)}</b><span>economia vs. média das cotações</span></div>
+  <div class="card"><span>ITENS NO PEDIDO</span><b>${grupo.itens.length}</b><span>${grupo.itens.length>10?'mapa mostra os 10 primeiros':'todos no mapa abaixo'}</span></div>
+  <div class="card"><span>MÉDIA DE COTAÇÕES</span><b>${mediaCot.toFixed(1).replace('.',',')}</b><span>cotações por item (até 5)</span></div>
+  </div>
+  <h3>Mapa comparativo de cotações</h3>
+  <div class="scroll"><table><tr><th>Item</th><th>Produto</th><th>Qtd</th><th>Cotação 1</th><th>Cotação 2</th><th>Cotação 3</th><th>Cotação 4</th><th>Cotação 5</th><th>Escolhido</th><th>Total escolhido</th><th>Saving</th></tr>
+  ${itens.map((p,i)=>{const d=decidirPedido(p);const cots=p.cotacoes||[];
+   const celula=c=>{if(!c||!c.fornecedor||!(+c.valor>0))return'<td>—</td>';
+     const melhor=d.melhor&&c.fornecedor===d.melhor.fornecedor&&+c.valor===+d.melhor.valor;
+     return `<td class="${melhor?'best':''}">${esc(c.fornecedor)}<br>${brl(c.valor)}${c.frete?'<br><small>frete '+brl(c.frete)+'</small>':''}${melhor?' ★':''}</td>`};
+   return `<tr><td>${i+1}</td><td><b>${esc(p.produto)}</b><br><small>${esc(p.codigo||'')} ${esc(p.status)}</small></td>
+   <td>${p.qtd} ${esc(p.un||'')}</td>${[0,1,2,3,4].map(j=>celula(cots[j])).join('')}
+   <td><b>${esc(d.fornFinal||'—')}</b><br>${d.valorFinal?brl(d.valorFinal):''}</td>
+   <td><b>${brl(d.total)}</b></td><td>${brl(d.saving)}</td></tr>`}).join('')}
   </table></div>
-  <p>Média das cotações: <b>${brl(d.media)}</b> · Saving do melhor vs. média: <b>${brl(d.saving)}</b> · Frete: ${brl(p.frete)} · Total final: <b>${brl(d.total)}</b></p>
-  ${(()=>{const cs=d.ordenadas.map(c=>({c,t:custoComTributos(c,p.qtd,DB.config,baseTributosAtual())})).filter(x=>x.t);
-   if(cs.length===d.ordenadas.length&&cs.length>1){const m=cs.reduce((a,b)=>b.t.custoTotal<a.t.custoTotal?b:a);
+  ${sel?`<h3>Detalhe do item (ranking, tributos e desempenho)</h3>
+  <label>Item<select onchange="mapaItemId=this.value;render()">${grupo.itens.map(p=>`<option value="${p.id}" ${p.id===sel.id?'selected':''}>${esc(p.produto)} — ${p.qtd} ${esc(p.un||'')}</option>`).join('')}</select></label>
+  <div class="scroll"><table><tr><th>Posição</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total (qtd+frete)</th><th>UF</th><th>Carga líq. tributos</th><th>Custo c/ tributos</th><th>Diferença p/ melhor</th><th>Desempenho</th></tr>
+  ${dSel.ordenadas.map((c,i)=>{const st=statsFornecedor(DB.pedidos,c.fornecedor,hoje(),DB.config.classeA/100,DB.config.classeB/100);
+   const t=custoComTributos(c,sel.qtd,DB.config,baseTributosAtual());
+   return `<tr class="${i===0?'best':''}"><td>${i+1}º${i===0?' ★':''}</td><td>${esc(c.fornecedor)}</td><td>${brl(c.valor)}</td>
+   <td>${brl(c.frete||0)}</td><td>${brl(c.valor*sel.qtd+(+c.frete||0))}</td><td>${esc(c.uf||'—')}</td>
+   <td>${t?brl(t.liquida):'sem UF'}</td><td><b>${t?brl(t.custoTotal):'—'}</b></td>
+   <td>${i===0?'—':brl((c.valor*sel.qtd+(+c.frete||0))-(dSel.melhor.valor*sel.qtd+(+dSel.melhor.frete||0)))}</td>
+   <td>classe ${st.classe} · pontualidade ${st.pontualidade===null?'—':pct(st.pontualidade)}</td></tr>`}).join('')}
+  </table></div>
+  <p>Média das cotações: <b>${brl(dSel.media)}</b> · Saving do melhor vs. média: <b>${brl(dSel.saving)}</b> · Frete: ${brl(sel.frete)} · Total final: <b>${brl(dSel.total)}</b></p>
+  ${(()=>{const cs=dSel.ordenadas.map(c=>({c,t:custoComTributos(c,sel.qtd,DB.config,baseTributosAtual())})).filter(x=>x.t);
+   if(cs.length===dSel.ordenadas.length&&cs.length>1){const m=cs.reduce((a,b)=>b.t.custoTotal<a.t.custoTotal?b:a);
     return '<p class="ok">★ Menor custo c/ tributos: <b>'+esc(m.c.fornecedor)+'</b> — '+brl(m.t.custoTotal)+'</p>'}return ''})()}
-  <p><small>Custo c/ tributos usa a base de alíquotas do sistema (atualizada em ${BASE_TRIBUTOS.atualizadaEm}), sua UF/regime da tela IA Cotações e a UF de cada cotação. Sem UF na cotação, compare pelo total (qtd+frete). Premissa: compra para revenda (DIFAL só no Simples; uso/consumo tem DIFAL também nos outros regimes — use a calculadora). Confirme NCM/ST com a contabilidade.</small></p>`;}
+  <p><small>Custo c/ tributos usa a base de alíquotas do sistema (atualizada em ${BASE_TRIBUTOS.atualizadaEm}), sua UF/regime da tela IA Cotações e a UF de cada cotação. Sem UF na cotação, compare pelo total (qtd+frete). Premissa: compra para revenda (DIFAL só no Simples; uso/consumo tem DIFAL também nos outros regimes — use a calculadora). Confirme NCM/ST com a contabilidade.</small></p>`:''}`;
+ }
  return `<section><h2>⚖️ Mapa de cotações</h2>
- <label>Pedido<select onchange="mapaPedidoId=this.value;render()">${comCot.map(x=>`<option value="${x.id}" ${x.id===mapaPedidoId?'selected':''}>${esc(x.numero||'s/nº')} — ${esc(x.produto)} (${fmtData(x.dataPedido)})</option>`).join('')}</select></label>
+ <label>Pedido<select onchange="mapaPedidoId=this.value;mapaItemId='';render()">${grupos.map(g=>`<option value="${esc(g.chave)}" ${g.chave===mapaPedidoId?'selected':''}>${esc(g.numero)} — ${g.itens.length} item(ns) (${fmtData(g.data)})</option>`).join('')}</select></label>
  ${corpo}</section>`;
 }
+let tribCab=null,tribItens=null;
+function tribPadraoItem(){return{descricao:'Produto exemplo',ncm:'',valor:15000,frete:0,seguro:0,desp:0,
+ ipi:5,mva:(DB.config.mvaPadrao??40),pis:(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).pis??1.65,
+ cofins:(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).cofins??7.6,
+ st:DB.config.stPadrao==='Sim'?'Sim':'Não',cfop:'',cst:'',servico:'Não',iss:5,irrf:1.5,csll:1}}
+function capturarTrib(){
+ if(!$('t_ufO'))return;
+ tribCab={ufO:$('t_ufO').value,ufD:$('t_ufD').value,regime:$('t_regime').value,tipo:$('t_tipo').value,
+  consumidorFinal:$('t_consumidor').value,contribuinte:$('t_contribuinte').value,
+  aplicarDifal:$('t_difal').value,porDentro:$('t_porDentro').value,
+  aliqInt:+$('t_aliqInt').value||0,fcp:+$('t_fcp').value||0,dataSim:$('t_dataSim').value,
+  comprador:$('t_comprador').value,compradorCnpj:$('t_compradorCnpj').value,atividade:$('t_atividade').value,
+  fornecedor:$('t_fornecedor').value,fornecedorCnpj:$('t_fornecedorCnpj').value,
+  regimeForn:$('t_regimeForn').value,tipoForn:$('t_tipoForn').value};
+ tribItens=tribItens.map((it,i)=>({...it,
+  descricao:$('ti_desc_'+i).value,ncm:$('ti_ncm_'+i).value,valor:+$('ti_valor_'+i).value||0,
+  frete:+$('ti_frete_'+i).value||0,seguro:+$('ti_seguro_'+i).value||0,desp:+$('ti_desp_'+i).value||0,
+  ipi:+$('ti_ipi_'+i).value||0,mva:+$('ti_mva_'+i).value||0,pis:+$('ti_pis_'+i).value||0,
+  cofins:+$('ti_cofins_'+i).value||0,st:$('ti_st_'+i).value,cfop:$('ti_cfop_'+i).value.trim(),
+  cst:$('ti_cst_'+i).value.trim(),servico:$('ti_servico_'+i).value,
+  iss:+$('ti_iss_'+i).value||0,irrf:+$('ti_irrf_'+i).value||0,csll:+$('ti_csll_'+i).value||0}));
+}
+function adicionarItemTrib(){capturarTrib();tribItens.push({...tribPadraoItem(),descricao:'Item '+(tribItens.length+1),valor:0});render()}
+function removerItemTrib(i){capturarTrib();if(tribItens.length>1)tribItens.splice(i,1);render()}
 function vTributos(){
- const v=(id,l,val,extra='')=>campo(id,l,val,'number','step="any" '+extra);
+ if(!tribCab)tribCab={ufO:'SP',ufD:DB.config.ufDestino||'BA',regime:DB.config.regime||'Lucro Real',
+  tipo:'Compra para Revenda',consumidorFinal:'Não',contribuinte:'Sim',aplicarDifal:'Automático',
+  porDentro:'Sim',aliqInt:baseTributosAtual().icmsInterno[DB.config.ufDestino||'BA']??20.5,
+  fcp:BASE_TRIBUTOS.fcp[DB.config.ufDestino||'BA']||0,dataSim:hoje(),
+  comprador:DB.config.empresa||'',compradorCnpj:DB.config.cnpj||'',atividade:'',
+  fornecedor:'',fornecedorCnpj:'',regimeForn:'Lucro Real',tipoForn:'Fabricante'};
+ if(!tribItens||!tribItens.length)tribItens=[tribPadraoItem()];
+ const c=tribCab;
+ const sel=(id,label,opcoes,atual)=>`<label>${label}<select id="${id}">${opcoes.map(o=>`<option ${o===atual?'selected':''}>${o}</option>`).join('')}</select></label>`;
+ const v=(id,l,val)=>campo(id,l,val,'number','step="any"');
  return `<section><h2>🧮 Calculadora de tributos na compra</h2>
- <p><small>Mesma lógica da sua Calculadora Completa: base = produto + frete + seguro + despesas; ICMS por dentro opcional; ST = base×(1+MVA)×alíq. interna − ICMS próprio; DIFAL/antecipação conforme operação e regime; créditos só no Lucro Real.</small></p>
- <div class="grid">
- ${campo('t_ufO','UF origem (fornecedor)','SP','text','maxlength="2"')}
- ${campo('t_ufD','UF destino (você)',DB.config.ufDestino||'BA','text','maxlength="2"')}
- <label>Regime comprador<select id="t_regime">${['Lucro Real','Lucro Presumido','Simples Nacional'].map(x=>`<option ${DB.config.regime===x?'selected':''}>${x}</option>`).join('')}</select></label>
- <label>Tipo de operação<select id="t_tipo"><option>Compra para Revenda</option><option>Compra para Uso/Consumo</option><option>Compra de Ativo</option><option>Compra de Matéria-Prima</option></select></label>
- ${v('t_valor','Valor produto R$',15000)}${v('t_frete','Frete R$',0)}${v('t_seguro','Seguro R$',0)}${v('t_desp','Outras despesas R$',0)}
- ${v('t_aliqInt','Alíq. interna destino %',baseTributosAtual().icmsInterno[DB.config.ufDestino||'BA']??20.5)}${v('t_fcp','FCP %',BASE_TRIBUTOS.fcp[DB.config.ufDestino||'BA']||0)}${v('t_ipi','IPI %',5)}
- <label>Tem ST?<select id="t_st"><option ${DB.config.stPadrao==='Sim'?'selected':''}>Sim</option><option ${DB.config.stPadrao!=='Sim'?'selected':''}>Não</option></select></label>
- ${v('t_mva','MVA %',DB.config.mvaPadrao??40)}${v('t_pis','PIS %',(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).pis??1.65)}${v('t_cofins','COFINS %',(BASE_TRIBUTOS.pisCofins[DB.config.regime]||{}).cofins??7.6)}
- <label>ICMS por dentro?<select id="t_porDentro"><option>Sim</option><option>Não</option></select></label>
- </div><p><button onclick="calcularTributos()">Calcular</button></p><div id="resCalc"></div>
+ <p><small>Mesma lógica das suas calculadoras: base = produto + frete + seguro + despesas; ICMS por dentro opcional; ST = base×(1+MVA)×alíq. interna − ICMS próprio; DIFAL/antecipação conforme operação, regime e consumidor final; créditos só no Lucro Real. Pode simular <b>vários itens</b> da mesma nota.</small></p>
+ <h3>1) Dados gerais da operação</h3><div class="grid">
+ ${campo('t_ufO','UF origem (fornecedor)',c.ufO,'text','maxlength="2"')}
+ ${campo('t_ufD','UF destino (você)',c.ufD,'text','maxlength="2"')}
+ ${sel('t_regime','Regime comprador',['Lucro Real','Lucro Presumido','Simples Nacional'],c.regime)}
+ ${sel('t_tipo','Tipo de operação',['Compra para Revenda','Compra para Uso/Consumo','Compra de Ativo','Compra de Matéria-Prima'],c.tipo)}
+ ${sel('t_consumidor','Consumidor final?',['Não','Sim'],c.consumidorFinal)}
+ ${sel('t_contribuinte','Contribuinte ICMS?',['Sim','Não'],c.contribuinte)}
+ ${sel('t_difal','Aplicar DIFAL?',['Automático','Sim','Não'],c.aplicarDifal)}
+ ${sel('t_porDentro','ICMS por dentro?',['Sim','Não'],c.porDentro)}
+ ${v('t_aliqInt','Alíq. interna destino %',c.aliqInt)}${v('t_fcp','FCP %',c.fcp)}
+ ${campo('t_dataSim','Data da simulação',c.dataSim,'date')}
+ </div>
+ <details><summary>🏢 Dados do comprador e do fornecedor (opcional, saem no resultado)</summary><div class="grid">
+ ${campo('t_comprador','Comprador (razão social)',c.comprador)}${campo('t_compradorCnpj','CNPJ do comprador',c.compradorCnpj)}
+ ${campo('t_atividade','Atividade principal',c.atividade)}
+ ${campo('t_fornecedor','Fornecedor',c.fornecedor)}${campo('t_fornecedorCnpj','CNPJ do fornecedor',c.fornecedorCnpj)}
+ ${sel('t_regimeForn','Regime do fornecedor',['Lucro Real','Lucro Presumido','Simples Nacional'],c.regimeForn)}
+ ${sel('t_tipoForn','Tipo de fornecedor',['Fabricante','Distribuidor','Atacadista','Varejista','Prestador de serviço'],c.tipoForn)}
+ </div></details>
+ <h3>2) Itens da nota / produtos</h3>
+ ${tribItens.map((it,i)=>`<fieldset style="border:1px solid var(--border);border-radius:12px;margin:10px 0;padding:12px">
+ <legend><b>Item ${i+1}</b></legend><div class="grid">
+ ${campo('ti_desc_'+i,'Descrição',it.descricao)}${campo('ti_ncm_'+i,'NCM',it.ncm)}
+ ${v('ti_valor_'+i,'Valor produto R$',it.valor)}${v('ti_frete_'+i,'Frete R$',it.frete)}
+ ${v('ti_seguro_'+i,'Seguro R$',it.seguro)}${v('ti_desp_'+i,'Desp. acessórias R$',it.desp)}
+ ${v('ti_ipi_'+i,'IPI %',it.ipi)}${v('ti_mva_'+i,'MVA % (ST)',it.mva)}
+ ${v('ti_pis_'+i,'PIS %',it.pis)}${v('ti_cofins_'+i,'COFINS %',it.cofins)}
+ ${sel('ti_st_'+i,'Possui ST?',['Sim','Não'],it.st)}
+ ${campo('ti_cfop_'+i,'CFOP (vazio = sugerido)',it.cfop)}${campo('ti_cst_'+i,'CST/CSOSN',it.cst)}
+ ${sel('ti_servico_'+i,'É serviço? (ISS/retenções)',['Não','Sim'],it.servico)}
+ ${v('ti_iss_'+i,'ISS %',it.iss)}${v('ti_irrf_'+i,'IRRF retido %',it.irrf)}${v('ti_csll_'+i,'CSLL retida %',it.csll)}
+ </div>${tribItens.length>1?`<p><button class="small danger" onclick="removerItemTrib(${i})">Remover item ${i+1}</button></p>`:''}
+ </fieldset>`).join('')}
+ <p><button class="sec" onclick="adicionarItemTrib()">➕ Adicionar item</button>
+ <button onclick="calcularTributos()">Calcular</button></p><div id="resCalc"></div>
  <details><summary>📚 Base de alíquotas internas de ICMS por UF (atualizada em ${BASE_TRIBUTOS.atualizadaEm})</summary>
- <p><small>É esta base que o sistema usa sozinho nas comparações. Atenção: 2026 é ano de transição da reforma tributária (IBS/CBS) — confirme com a contabilidade como tratar nas compras. — você não precisa consultar site do governo toda vez. Se a contabilidade confirmar mudança, ajuste aqui e salve. ${BASE_TRIBUTOS.nota}</small></p>
+ <p><small>É esta base que o sistema usa sozinho nas comparações. Atenção: 2026 é ano de transição da reforma tributária (IBS/CBS) — confirme com a contabilidade como tratar nas compras. Você não precisa consultar site do governo toda vez. Se a contabilidade confirmar mudança, ajuste aqui e salve. ${BASE_TRIBUTOS.nota}</small></p>
  <div class="grid">${Object.keys(BASE_TRIBUTOS.icmsInterno).sort().map(uf=>`<label>${uf} %<input id="base_${uf}" type="number" step="0.1" value="${baseTributosAtual().icmsInterno[uf]}"></label>`).join('')}</div>
  <p><button class="sec" onclick="salvarBaseTributos()">Salvar base neste aparelho</button></p></details>
+ <details><summary>📊 Tabelas de referência (ICMS interestadual, PIS/COFINS, IRPJ/CSLL, IPI)</summary>
+ <h4>ICMS interestadual — regra geral</h4>
+ <div class="scroll"><table><tr><th>Origem → destino</th><th>Alíquota</th></tr>
+ <tr><td>Mesma UF</td><td>alíquota interna do estado</td></tr>
+ <tr><td>SP, RJ, MG, PR, RS, SC → Norte, Nordeste, Centro-Oeste e ES</td><td>7%</td></tr>
+ <tr><td>Demais operações interestaduais</td><td>12%</td></tr>
+ <tr><td>Produto importado (conteúdo de importação &gt; 40%)</td><td>4% — conferir resolução do Senado</td></tr>
+ </table></div>
+ <h4>PIS/COFINS por regime do comprador</h4>
+ <div class="scroll"><table><tr><th>Regime</th><th>PIS</th><th>COFINS</th><th>Crédito?</th></tr>
+ <tr><td>Lucro Real</td><td>1,65%</td><td>7,60%</td><td>Sim (não cumulativo)</td></tr>
+ <tr><td>Lucro Presumido</td><td>0,65%</td><td>3,00%</td><td>Não (cumulativo)</td></tr>
+ <tr><td>Simples Nacional</td><td colspan="2">incluso no DAS</td><td>Não</td></tr>
+ </table></div>
+ <h4>IRPJ e CSLL — referência por regime (informativo, sobre o lucro — não sobre a compra)</h4>
+ <div class="scroll"><table><tr><th>Regime</th><th>IRPJ</th><th>CSLL</th><th>Obs.</th></tr>
+ <tr><td>Lucro Real</td><td>15% + 10% adicional sobre lucro acima de R$ 20 mil/mês</td><td>9%</td><td>confirmar com contador</td></tr>
+ <tr><td>Lucro Presumido</td><td>15% + adicional, sobre base presumida</td><td>9% sobre base presumida</td><td>percentual de presunção varia por atividade</td></tr>
+ <tr><td>Simples Nacional</td><td colspan="2">incluso no DAS</td><td>conforme anexo/faixa</td></tr>
+ </table></div>
+ <h4>IPI por capítulo do NCM (orientação — sem alíquota fixa por capítulo)</h4>
+ <p><small>A alíquota do IPI depende do NCM exato na TIPI vigente — não existe uma alíquota única por capítulo. Capítulos comuns em obra: 25 (cimento/cal), 68 (artefatos de pedra/cimento), 69 (cerâmica), 72 (ferro e aço), 73 (obras de ferro/aço), 84 (máquinas), 85 (elétrico). Confira o NCM do item na TIPI/contabilidade e informe o % no item acima.</small></p>
+ </details>
+ <details><summary>📖 Guia rápido de conceitos</summary>
+ <ul>
+ <li><b>ICMS:</b> imposto estadual sobre circulação de mercadorias. Interestadual segue a tabela acima; dentro do estado, a alíquota interna. “Por dentro” significa que o imposto entra na própria base: BC = valor ÷ (1 − alíquota).</li>
+ <li><b>Crédito de ICMS:</b> no Lucro Real, o ICMS da compra vira crédito contra o ICMS da venda (não cumulatividade).</li>
+ <li><b>DIFAL:</b> diferença entre a alíquota interna do destino (+FCP) e a interestadual. Uso/consumo/ativo: recolhe em todos os regimes. Consumidor final não contribuinte: recolhe pela EC 87/2015. Simples comprando para revenda: antecipação parcial (sem ST) ou total (com ST). Lucro Real/Presumido para revenda: em regra não recolhe, o crédito compensa.</li>
+ <li><b>ICMS-ST:</b> substituição tributária — recolhe antecipado o ICMS das etapas seguintes: base × (1+MVA) × alíq. interna − ICMS próprio. Depende de NCM, UF e convênio: validar antes de fechar.</li>
+ <li><b>FCP:</b> fundo de combate à pobreza, adicional sobre a alíquota interna em alguns estados.</li>
+ <li><b>IPI:</b> imposto federal sobre produto industrializado, alíquota por NCM na TIPI.</li>
+ <li><b>PIS/COFINS:</b> contribuições federais; crédito só no Lucro Real (não cumulativo).</li>
+ <li><b>ISS:</b> imposto municipal sobre serviço. <b>IRRF/CSLL retidos:</b> retenções na fonte em serviços, abatidas do valor a pagar ao prestador.</li>
+ <li><b>CFOP/CST:</b> códigos da nota que indicam a operação e a tributação do ICMS — confirme com a contabilidade.</li>
+ </ul>
+ <p class="warn">Simulação orientativa. Valide NCM, ST, convênio e alíquotas vigentes com a contabilidade antes de fechar a compra.</p>
+ </details>
  </section>`;
 }
 function calcularTributos(){
- const r=calcTributos({ufO:$('t_ufO').value,ufD:$('t_ufD').value,regime:$('t_regime').value,tipo:$('t_tipo').value,
- valor:$('t_valor').value,frete:$('t_frete').value,seguro:$('t_seguro').value,desp:$('t_desp').value,
- aliqInt:$('t_aliqInt').value,fcp:$('t_fcp').value,ipi:$('t_ipi').value,st:$('t_st').value,mva:$('t_mva').value,
- pis:$('t_pis').value,cofins:$('t_cofins').value,porDentro:$('t_porDentro').value});
- $('resCalc').innerHTML=`<table><tr><th>Item</th><th>Valor</th></tr>
- <tr><td>Base da operação</td><td>${brl(r.base)}</td></tr>
- <tr><td>ICMS (${(r.aliqOrigem*100).toFixed(2).replace('.',',')}%)</td><td>${brl(r.icms)}</td></tr>
- <tr><td>ICMS-ST</td><td>${brl(r.icmsST)}</td></tr>
- <tr><td>DIFAL (${r.tipoDifal})</td><td>${brl(r.difal)}</td></tr>
- <tr><td>IPI</td><td>${brl(r.ipi)}</td></tr>
- <tr><td>Créditos (ICMS+PIS+COFINS)</td><td>${brl(r.creditos)}</td></tr>
- <tr><td><b>Carga líquida</b></td><td class="big">${brl(r.liquida)} (${r.base?pct(r.liquida/r.base):'—'})</td></tr>
- <tr><td>Custo total estimado (base + carga líquida)</td><td><b>${brl(r.base+r.liquida)}</b></td></tr>
- <tr><td>CFOP sugerido</td><td>${r.cfop}</td></tr></table>
- ${r.temST?'<p class="warn">Verificar ST por NCM/UF e convênio antes de fechar.</p>':''}`;
+ capturarTrib();
+ const c=tribCab;
+ const resultados=tribItens.map(it=>({it,r:calcTributos({ufO:c.ufO,ufD:c.ufD,regime:c.regime,tipo:c.tipo,
+  consumidorFinal:c.consumidorFinal,contribuinte:c.contribuinte,aplicarDifal:c.aplicarDifal,
+  valor:it.valor,frete:it.frete,seguro:it.seguro,desp:it.desp,aliqInt:c.aliqInt,fcp:c.fcp,
+  ipi:it.ipi,st:it.st,mva:it.mva,pis:it.pis,cofins:it.cofins,porDentro:c.porDentro,
+  servico:it.servico,iss:it.iss,irrf:it.irrf,csll:it.csll})}));
+ const tot=k=>resultados.reduce((a,x)=>a+x.r[k],0);
+ const base=tot('base'),liquida=tot('liquida');
+ $('resCalc').innerHTML=`
+ ${c.comprador||c.fornecedor?`<p><small>Comprador: <b>${esc(c.comprador||'—')}</b>${c.compradorCnpj?' · CNPJ '+esc(c.compradorCnpj):''}${c.atividade?' · '+esc(c.atividade):''}
+ · Fornecedor: <b>${esc(c.fornecedor||'—')}</b>${c.fornecedorCnpj?' · CNPJ '+esc(c.fornecedorCnpj):''} · ${esc(c.regimeForn)} · ${esc(c.tipoForn)}
+ · Simulação em ${fmtData(c.dataSim)}</small></p>`:''}
+ <div class="scroll"><table><tr><th>Item</th><th>NCM</th><th>Base</th><th>ICMS</th><th>ICMS-ST</th><th>DIFAL</th><th>IPI</th><th>ISS</th><th>Créditos</th><th>Retenções</th><th>Carga líquida</th><th>CFOP</th><th>CST/CSOSN</th></tr>
+ ${resultados.map(({it,r},i)=>`<tr><td><b>${i+1}. ${esc(it.descricao||'Item')}</b><br><small>${esc(r.tipoDifal)}</small></td>
+ <td>${esc(it.ncm||'—')}</td><td>${brl(r.base)}</td><td>${brl(r.icms)}<br><small>${(r.aliqOrigem*100).toFixed(2).replace('.',',')}%</small></td>
+ <td>${brl(r.icmsST)}</td><td>${brl(r.difal)}</td><td>${brl(r.ipi)}</td><td>${brl(r.iss)}</td>
+ <td>${brl(r.creditos)}</td><td>${brl(r.irrfRet+r.csllRet)}</td><td><b>${brl(r.liquida)}</b></td>
+ <td>${esc(it.cfop||r.cfop)}</td><td>${esc(it.cst||'—')}</td></tr>`).join('')}
+ </table></div>
+ <table><tr><th>Total da simulação</th><th>Valor</th></tr>
+ <tr><td>Base total da operação</td><td>${brl(base)}</td></tr>
+ <tr><td>ICMS total</td><td>${brl(tot('icms'))}</td></tr>
+ <tr><td>ICMS-ST total</td><td>${brl(tot('icmsST'))}</td></tr>
+ <tr><td>DIFAL total</td><td>${brl(tot('difal'))}</td></tr>
+ <tr><td>IPI total</td><td>${brl(tot('ipi'))}</td></tr>
+ <tr><td>ISS total (serviços)</td><td>${brl(tot('iss'))}</td></tr>
+ <tr><td>Créditos (ICMS+PIS+COFINS)</td><td>${brl(tot('creditos'))}</td></tr>
+ <tr><td>Retenções na fonte (IRRF+CSLL)</td><td>${brl(tot('irrfRet')+tot('csllRet'))}</td></tr>
+ <tr><td><b>Carga líquida</b></td><td class="big">${brl(liquida)} (${base?pct(liquida/base):'—'})</td></tr>
+ <tr><td>Custo total estimado (base + carga líquida)</td><td><b>${brl(base+liquida)}</b></td></tr></table>
+ ${resultados.some(x=>x.r.temST)?'<p class="warn">Verificar ST por NCM/UF e convênio antes de fechar.</p>':''}
+ <p><small>IRPJ/CSLL são sobre o lucro da empresa, não sobre esta compra — veja a tabela de referência acima e confirme com o contador.</small></p>`;
 }
 function vContratos(){
  const c=DB.contratos.find(x=>x.id===editId)||{numero:'',fornecedor:'',objeto:'',valor:'',consumido:0,vencimento:''};
@@ -1090,18 +1481,37 @@ function salvarContrato(){
 function vRelatorio(){
  const numeros=[...new Set(DB.pedidos.map(p=>p.numero).filter(Boolean))];
  if(!relPedido&&numeros.length)relPedido=numeros[numeros.length-1];
- const itens=DB.pedidos.filter(p=>p.numero===relPedido&&p.status!=='Cancelado');
- const total=itens.reduce((s,p)=>s+decidirPedido(p).total,0);
+ const itens=DB.pedidos.filter(p=>p.numero===relPedido&&p.status!=='Não aprovado');
+ const subtotal=itens.reduce((a,p)=>a+(+p.qtd||0)*decidirPedido(p).valorFinal,0);
+ const freteTotal=itens.reduce((a,p)=>a+(decidirPedido(p).total-(+p.qtd||0)*decidirPedido(p).valorFinal),0);
+ const total=subtotal+freteTotal;
  const cfg=DB.config;
+ const datas=itens.map(p=>p.dataPedido).filter(Boolean).sort();
+ const obrasRel=[...new Set(itens.map(p=>p.obra).filter(Boolean))];
+ const prazos=[...new Set(itens.map(p=>+p.prazoPgto||0).filter(Boolean))];
+ const entregas=itens.map(p=>p.dataPrevista).filter(Boolean).sort();
  const corpo=itens.length?`<div style="border:1px solid #999;padding:18px;border-radius:8px">
   <h3 style="margin-top:0">${esc(cfg.empresa||'Empresa')} ${cfg.cnpj?'· CNPJ '+esc(cfg.cnpj):''}</h3>
   <p><small>${esc(cfg.endereco||'')} ${cfg.comprador?'· Comprador: '+esc(cfg.comprador):''} ${cfg.contato?'· '+esc(cfg.contato):''}</small></p>
   <h3>Relatório do pedido ${esc(relPedido)}</h3>
-  <div class="scroll"><table><tr><th>Item</th><th>Produto</th><th>Qtd</th><th>Fornecedor</th><th>Valor unit.</th><th>Frete</th><th>Total</th><th>Entrega prevista</th><th>NF</th></tr>
-  ${itens.map((p,i)=>{const d=decidirPedido(p);return `<tr><td>${i+1}</td><td>${esc(p.produto)}</td><td>${p.qtd} ${esc(p.un||'')}</td>
-  <td>${esc(d.fornFinal)}</td><td>${brl(d.valorFinal)}</td><td>${brl(p.frete)}</td><td><b>${brl(d.total)}</b></td>
+  <div class="grid">
+  <p><small>Data do pedido:</small><br><b>${datas.length?fmtData(datas[0]):'—'}</b></p>
+  <p><small>Prazo de pagamento:</small><br><b>${prazos.length?prazos.join(' / ')+' dia(s)':'—'}</b></p>
+  <p><small>Obra / centro de custo:</small><br><b>${obrasRel.length?esc(obrasRel.join(', ')):'—'}</b></p>
+  <p><small>Entrega prevista:</small><br><b>${entregas.length?fmtData(entregas[entregas.length-1]):'—'}</b></p>
+  </div>
+  <div class="scroll"><table><tr><th>Item</th><th>Código</th><th>Descrição</th><th>Un</th><th>Qtd</th><th>Fornecedor</th><th>Valor unit.</th><th>Total</th><th>Entrega prevista</th><th>NF</th></tr>
+  ${itens.map((p,i)=>{const d=decidirPedido(p);return `<tr><td>${i+1}</td><td>${esc(p.codigo||'—')}</td>
+  <td>${esc(p.produto)}</td><td>${esc(p.un||'')}</td><td>${p.qtd}</td>
+  <td>${esc(d.fornFinal||'—')}</td><td>${brl(d.valorFinal)}</td><td><b>${brl((+p.qtd||0)*d.valorFinal)}</b></td>
   <td>${fmtData(p.dataPrevista)}</td><td>${esc(p.nf||'—')}</td></tr>`}).join('')}
-  <tr><td colspan="6"><b>Total do pedido</b></td><td><b>${brl(total)}</b></td><td colspan="2"></td></tr></table></div>
+  <tr><td colspan="7">Subtotal</td><td><b>${brl(subtotal)}</b></td><td colspan="2"></td></tr>
+  <tr><td colspan="7">Frete</td><td><b>${brl(freteTotal)}</b></td><td colspan="2"></td></tr>
+  <tr><td colspan="7"><b>TOTAL DO PEDIDO</b></td><td><b>${brl(total)}</b></td><td colspan="2"></td></tr></table></div>
+  <div class="assinaturas">
+   <div>Comprador${cfg.comprador?'<br><small>'+esc(cfg.comprador)+'</small>':''}</div>
+   <div>Aprovação / Diretoria</div>
+  </div>
   <p><small>Gerado em ${fmtData(hoje())} pelo Sistema de Compras.</small></p></div>`
   :'<p>Selecione um número de pedido com itens. Preencha os dados da empresa em Dados para saírem no relatório.</p>';
  return `<section><h2>🧾 Relatório de pedido</h2>
@@ -1155,7 +1565,15 @@ function vDados(){
  ${campo('cfg_alerta','Alerta de alta de preço (%)',cfg.alertaAlta,'number')}
  ${campo('cfg_antec','Antecedência do alerta de compra (dias)',cfg.antecedencia,'number')}
  ${campo('cfg_classeA','Pontualidade mínima classe A (%)',cfg.classeA,'number')}
- ${campo('cfg_classeB','Pontualidade mínima classe B (%)',cfg.classeB,'number')}</div>
+ ${campo('cfg_classeB','Pontualidade mínima classe B (%)',cfg.classeB,'number')}
+ ${campo('cfg_dataRef','Data de referência p/ simular (vazio = hoje)',cfg.dataReferencia||'','date')}</div>
+ <h4>📋 Listas dos menus suspensos (uma por linha — sincronizam com sua conta)</h4>
+ <div class="grid">
+ <label>Obras / centros de custo<textarea id="cfg_lista_obras" rows="5">${esc((cfg.listas.obras||[]).join('\n'))}</textarea></label>
+ <label>Categorias<textarea id="cfg_lista_categorias" rows="5">${esc((cfg.listas.categorias||[]).join('\n'))}</textarea></label>
+ <label>Unidades<textarea id="cfg_lista_unidades" rows="5">${esc((cfg.listas.unidades||[]).join('\n'))}</textarea></label>
+ <label>Ramos de atuação<textarea id="cfg_lista_ramos" rows="5">${esc((cfg.listas.ramos||[]).join('\n'))}</textarea></label>
+ </div>
  <p><button onclick="salvarConfig()">Salvar configurações</button></p>
  <h3>🧪 Testar / recomeçar</h3>
  <p><button class="sec" onclick="carregarExemplo()">Carregar dados de exemplo</button>
@@ -1163,12 +1581,16 @@ function vDados(){
  <p><small>Hoje no sistema: ${DB.pedidos.length} pedido(s), ${DB.produtos.length} produto(s), ${DB.fornecedores.length} fornecedor(es), ${DB.contratos.length} contrato(s).</small></p>
  </section>`;
 }
+function lerLista(id){return [...new Set($(id).value.split('\n').map(x=>x.trim()).filter(Boolean))]}
 function salvarConfig(){
  Object.assign(DB.config,{empresa:$('cfg_empresa').value.trim(),cnpj:$('cfg_cnpj').value.trim(),
  endereco:$('cfg_endereco').value.trim(),comprador:$('cfg_comprador').value.trim(),contato:$('cfg_contato').value.trim(),
  alertaAlta:+$('cfg_alerta').value||5,antecedencia:+$('cfg_antec').value||7,
- classeA:+$('cfg_classeA').value||90,classeB:+$('cfg_classeB').value||70});
- salvar();alert('Configurações salvas.');
+ classeA:+$('cfg_classeA').value||90,classeB:+$('cfg_classeB').value||70,
+ dataReferencia:$('cfg_dataRef').value||'',
+ listas:{obras:lerLista('cfg_lista_obras'),categorias:lerLista('cfg_lista_categorias'),
+  unidades:lerLista('cfg_lista_unidades'),ramos:lerLista('cfg_lista_ramos')}});
+ salvar();render();alert('Configurações salvas.');
 }
 function baixar(nome,conteudo,tipo){const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([conteudo],{type:tipo}));a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
@@ -1200,17 +1622,45 @@ function exportarCSV(tipo){
 function apagarTudo(){if(confirm('Apagar TODOS os dados? Se estiver logado, a exclusão sincroniza para a nuvem e para o outro aparelho. Faça backup antes.')){DB=padrao();DB._migrado=true;try{localStorage.removeItem('comprasCad');localStorage.removeItem('comprasIAv3');localStorage.removeItem('comprasRascunhosIA');rascunhosIA=[]}catch(e){}salvar();render()}}
 function carregarExemplo(){
  if(DB.pedidos.length&&!confirm('Já há dados. Adicionar o exemplo mesmo assim?'))return;
- const forn=['Casa Forte Materiais','ConstruMax','Depósito Central'];
- forn.forEach(n=>{if(!DB.fornecedores.some(f=>f.empresa===n))DB.fornecedores.push({id:uid(),empresa:n,razao:'',cnpj:'',contato:'',ramo:'Material de construção',telefone:'',email:'',cidade:'Eunápolis',uf:'BA',obs:''})});
- const prod=[['CIM-01','Cimento CP-II 50kg','Estrutura','sc'],['FER-10','Vergalhão 10mm 12m','Estrutura','br'],['TIN-05','Tinta acrílica 18L','Acabamento','lt']];
- prod.forEach(([codigo,descricao,categoria,unidade])=>{if(!DB.produtos.some(p=>p.descricao===descricao))DB.produtos.push({id:uid(),codigo,descricao,categoria,unidade})});
- const mk=(numero,dataPedido,produto,qtd,cotacoes,status,extra={})=>DB.pedidos.push({id:uid(),numero,dataPedido,codigo:'',produto,categoria:'',un:'un',obra:'Obra Exemplo',qtd,status,
-  cotacoes:cotacoes.map(([fornecedor,valor])=>({fornecedor,valor})),escolhido:'',negociado:0,frete:0,prazoPgto:30,prazoEntrega:5,
-  dataPrevista:addDias(dataPedido,5),dataReal:'',nf:'',pago:false,...extra});
- mk('EX-1',addDias(hoje(),-95),'Cimento CP-II 50kg',200,[[forn[0],32.5],[forn[1],34],[forn[2],33.2]],'Recebido',{dataReal:addDias(hoje(),-90),pago:true,nf:'1234'});
- mk('EX-2',addDias(hoje(),-40),'Cimento CP-II 50kg',200,[[forn[0],34.9],[forn[1],35.5],[forn[2],34.2]],'Recebido',{dataReal:addDias(hoje(),-33),pago:true,nf:'1401'});
- mk('EX-3',addDias(hoje(),-6),'Vergalhão 10mm 12m',120,[[forn[0],58],[forn[1],55.9],[forn[2],57.4]],'Comprado',{dataPrevista:addDias(hoje(),-1)});
- mk('EX-4',hoje(),'Tinta acrílica 18L',40,[[forn[0],289],[forn[1],305]],'Em cotação',{});
+ const forn=['Casa Forte Materiais','ConstruMax','Depósito Central','Elétrica Bahia'];
+ forn.forEach((n,i)=>{if(!DB.fornecedores.some(f=>f.empresa===n))DB.fornecedores.push({id:uid(),empresa:n,
+  razao:n+' LTDA',cnpj:'',contato:'Contato '+(i+1),ramo:i===3?'Elétrica':'Materiais de Construção',
+  telefone:'',email:'',cidade:'Eunápolis',uf:'BA',obs:''})});
+ const prod=[['CIM-01','Cimento CP-II 50kg','Cimento e Argamassa','sc'],
+  ['FER-10','Vergalhão 10mm 12m','Aço','br'],['TIN-05','Tinta acrílica 18L','Acabamento','l'],
+  ['ARE-01','Areia lavada','Acabamento','m³'],['CAB-25','Cabo flexível 2,5mm 100m','Elétrica','un']];
+ prod.forEach(([codigo,descricao,categoria,unidade])=>{
+  if(!DB.produtos.some(p=>p.descricao===descricao))DB.produtos.push({id:uid(),codigo,descricao,categoria,unidade})});
+ const codDe=nome=>(prod.find(x=>x[1]===nome)||[''])[0];
+ const catDe=nome=>(prod.find(x=>x[1]===nome)||['','',''])[2];
+ const unDe=nome=>(prod.find(x=>x[1]===nome)||['','','','un'])[3];
+ const mk=(numero,diasAtras,produto,qtd,cotacoes,status,extra={})=>{
+  if(DB.pedidos.some(p=>p.numero===numero&&p.produto===produto))return;
+  const dataPedido=addDias(hoje(),-diasAtras);
+  DB.pedidos.push({id:uid(),numero,dataPedido,codigo:codDe(produto),produto,
+   categoria:catDe(produto),un:unDe(produto),obra:extra.obra||'Obra Exemplo',qtd,status,
+   cotacoes:cotacoes.map(([fornecedor,valor])=>({fornecedor,valor,frete:0,uf:'BA'})),
+   escolhido:'',negociado:0,frete:extra.frete||0,prazoPgto:extra.prazoPgto??30,prazoEntrega:5,
+   dataPrevista:addDias(dataPedido,5),dataReal:'',nf:'',pago:false,...extra});};
+ // histórico do cimento (preço subindo) e de outros produtos
+ mk('EX-1',330,'Cimento CP-II 50kg',200,[[forn[0],28.9],[forn[1],30.2],[forn[2],29.5]],'Finalizado',{dataReal:addDias(hoje(),-325),pago:true,nf:'1011'});
+ mk('EX-2',240,'Cimento CP-II 50kg',200,[[forn[0],30.5],[forn[1],31.8],[forn[2],31.1]],'Finalizado',{dataReal:addDias(hoje(),-236),pago:true,nf:'1087'});
+ mk('EX-3',150,'Cimento CP-II 50kg',250,[[forn[0],32.5],[forn[1],34],[forn[2],33.2]],'Finalizado',{dataReal:addDias(hoje(),-143),pago:true,nf:'1150'});
+ mk('EX-4',60,'Cimento CP-II 50kg',200,[[forn[0],34.9],[forn[1],35.5],[forn[2],34.2]],'Finalizado',{dataReal:addDias(hoje(),-53),pago:true,nf:'1234'});
+ mk('EX-5',95,'Vergalhão 10mm 12m',120,[[forn[0],58],[forn[1],55.9],[forn[2],57.4]],'Finalizado',{dataReal:addDias(hoje(),-90),pago:true,nf:'1198',obra:'Obra Centro'});
+ mk('EX-6',35,'Vergalhão 10mm 12m',120,[[forn[0],61],[forn[1],59.8],[forn[2],60.5]],'Finalizado',{dataReal:addDias(hoje(),-28),pago:false,nf:'1302',obra:'Obra Centro'});
+ mk('EX-7',80,'Areia lavada',30,[[forn[2],95],[forn[0],102]],'Finalizado',{dataReal:addDias(hoje(),-76),pago:true,nf:'1175'});
+ mk('EX-8',20,'Areia lavada',30,[[forn[2],99],[forn[0],104],[forn[1],101]],'Em processo',{dataPrevista:addDias(hoje(),-2),frete:180});
+ mk('EX-9',12,'Cabo flexível 2,5mm 100m',40,[[forn[3],289],[forn[1],305],[forn[0],298]],'Em processo',{dataPrevista:addDias(hoje(),3),obra:'Obra Centro'});
+ mk('EX-10',6,'Tinta acrílica 18L',40,[[forn[0],289],[forn[1],305]],'Em cotação',{});
+ mk('EX-11',2,'Cimento CP-II 50kg',200,[[forn[0],36.9],[forn[1],37.5]],'Em cotação',{});
+ mk('EX-12',1,'Vergalhão 10mm 12m',100,[],'Comprar',{obra:'Obra Centro'});
+ mk('EX-13',45,'Tinta acrílica 18L',20,[[forn[0],275],[forn[1],281]],'Não aprovado',{});
+ if(!DB.contratos.some(c=>c.numero==='CT-EX-1'))
+  DB.contratos.push({id:uid(),numero:'CT-EX-1',fornecedor:forn[0],objeto:'Fornecimento de cimento (exemplo)',
+   valor:60000,consumido:38500,vencimento:addDias(hoje(),75)});
+ const L=DB.config.listas;
+ for(const o of['Obra Exemplo','Obra Centro'])if(!L.obras.includes(o))L.obras.push(o);
  salvar();ir('inicio');
 }
 /* ---------- Importação XLSX/CSV (tudo no aparelho) ---------- */
@@ -1286,8 +1736,7 @@ function importarLinhas(tipo,linhas){
   pedidos:{cab:['Pedido','Produto'],fn:(get)=>{const produto=String(get('Produto')||'').trim();if(!produto&&!String(get('Código')||'').trim())return false;
     const numero=String(get('Pedido')||'').trim();
     const cotacoes=[1,2,3,4,5].map(i=>({fornecedor:String(get('Fornecedor '+i)||'').trim(),valor:parseNumero(get('Valor '+i))})).filter(c=>c.fornecedor&&c.valor>0);
-    let status=String(get('Status')||'Comprar').trim();
-    if(!STATUS.includes(status))status=/receb/i.test(status)?'Recebido':/cot/i.test(status)?'Em cotação':/cancel/i.test(status)?'Cancelado':'Comprar';
+    const status=normalizarStatus(get('Status')||'Comprar');
     const registro={numero,dataPedido:parseData(get('Data Pedido'))||hoje(),codigo:String(get('Código')||''),
      produto,categoria:String(get('Categoria')||''),un:String(get('Un')||get('Unidade')||'un'),obra:String(get('Obra')||''),
      qtd:parseNumero(get('Qtd'))||1,status,cotacoes,escolhido:String(get('Escolhido')||'').trim(),
